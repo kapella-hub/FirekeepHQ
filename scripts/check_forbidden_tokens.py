@@ -22,6 +22,8 @@ Design notes, both learned by getting them wrong during the seed:
 """
 from __future__ import annotations
 
+import hashlib
+import re
 import sys
 from pathlib import Path
 
@@ -30,12 +32,42 @@ from pathlib import Path
 FORBIDDEN: dict[str, str] = {
     "nexusstack": "predecessor product name; this is Firekeep",
     "nexuscortex": "predecessor component name",
-    "charterlab": "employer-internal domain",
     "artifactory.": "employer-internal registry host",
-    "apodid": "employer-internal group path",
     "31.97.212.55": "author's personal VPS address",
     "srv1143982": "author's personal VPS hostname",
 }
+
+# Tokens that must not ship and must not be *named* here either — this file is
+# public, so spelling the string out would be the leak it guards against. Each
+# entry is the SHA-256 of the lower-cased token, with its length and the reason.
+# A token is matched against every alphanumeric run of that length, which is how
+# it would appear as a hostname label or a path segment. The trade against the
+# plain substring match above is deliberate: it will not see the token glued
+# inside a longer word.
+FORBIDDEN_HASHED: dict[str, tuple[int, str]] = {
+    "3c24edee5b3017d3f35eed20cba69bcc5541bc26a7f1a6df32056a7b7085362c": (10, "employer-internal domain"),
+    "0bc7729f285a544f9f7de5c4f06463d6b147aba416a627868a2813e694ead663": (6, "employer-internal group path"),
+}
+
+_ALNUM_RUN = re.compile(r"[a-z0-9]+")
+
+
+def _digest(word: str) -> str:
+    return hashlib.sha256(word.encode("utf-8")).hexdigest()
+
+
+def _hashed_hits(lowered: str) -> dict[str, str]:
+    """Map each forbidden word present in `lowered` to its digest."""
+    lengths = {length for length, _ in FORBIDDEN_HASHED.values()}
+    found: dict[str, str] = {}
+    if not lengths:
+        return found
+    for word in set(_ALNUM_RUN.findall(lowered)):
+        if len(word) in lengths:
+            digest = _digest(word)
+            if digest in FORBIDDEN_HASHED:
+                found[word] = digest
+    return found
 
 # Paths never scanned. Deliberately short.
 SKIP_DIRS = {".git", "__pycache__", ".pytest_cache", ".ruff_cache", "node_modules",
@@ -85,13 +117,20 @@ def scan(root: Path) -> list[tuple[str, int, str, str]]:
         except (UnicodeDecodeError, ValueError, OSError):
             continue  # binary or unreadable — nothing to match
         lowered = text.lower()
-        if not any(tok in lowered for tok in FORBIDDEN):
+        hashed = _hashed_hits(lowered)
+        if not hashed and not any(tok in lowered for tok in FORBIDDEN):
             continue
         for lineno, line in enumerate(text.splitlines(), 1):
             low = line.lower()
             for tok, reason in FORBIDDEN.items():
                 if tok in low:
                     hits.append((rel, lineno, tok, reason))
+            if hashed:
+                words = set(_ALNUM_RUN.findall(low))
+                for word, digest in hashed.items():
+                    if word in words:
+                        # Report the digest prefix, never the word: CI logs are public too.
+                        hits.append((rel, lineno, f"sha256:{digest[:12]}", FORBIDDEN_HASHED[digest][1]))
     return hits
 
 
@@ -100,7 +139,7 @@ def main() -> int:
     hits = scan(root)
 
     if not hits:
-        print(f"forbidden-token scan: clean ({len(FORBIDDEN)} tokens checked)")
+        print(f"forbidden-token scan: clean ({len(FORBIDDEN) + len(FORBIDDEN_HASHED)} tokens checked)")
         return 0
 
     print(f"forbidden-token scan: {len(hits)} occurrence(s) FOUND\n", file=sys.stderr)

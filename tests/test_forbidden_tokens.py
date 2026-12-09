@@ -34,6 +34,34 @@ def test_detection_is_case_insensitive(tmp_path, token):
     assert scan(tmp_path), f"{token!r} missed when upper-cased"
 
 
+def test_a_hashed_token_is_detected_without_being_named(tmp_path, monkeypatch):
+    """Tokens too sensitive to spell out are stored as digests. Same rule as
+    above: the mechanism must be able to fail, so plant one and find it."""
+    import hashlib
+
+    import check_forbidden_tokens as guard
+
+    word = "plantedhashedword"
+    digest = hashlib.sha256(word.encode()).hexdigest()
+    monkeypatch.setattr(guard, "FORBIDDEN_HASHED", {digest: (len(word), "test plant")})
+    (tmp_path / "seeded.yml").write_text(
+        f"clean\nimage: registry.{word.upper()}.example/app\n", encoding="utf-8"
+    )
+    hits = guard.scan(tmp_path)
+    assert hits == [("seeded.yml", 2, f"sha256:{digest[:12]}", "test plant")]
+    assert all(word not in str(h) for h in hits), "the report must not spell the token out"
+
+
+def test_hashed_entries_are_well_formed():
+    """A malformed entry can never match, which is a guard that cannot fail."""
+    from check_forbidden_tokens import FORBIDDEN_HASHED
+
+    assert FORBIDDEN_HASHED, "the hashed list is expected to carry entries"
+    for digest, (length, reason) in FORBIDDEN_HASHED.items():
+        assert len(digest) == 64 and set(digest) <= set("0123456789abcdef")
+        assert length > 0 and reason
+
+
 def test_clean_tree_reports_no_hits(tmp_path):
     """The other half: it must not fire on innocent content."""
     (tmp_path / "ok.py").write_text(
