@@ -96,7 +96,7 @@ def test_every_direct_requirement_is_locked(service: str) -> None:
     assert not missing, (
         f"{service}: {missing} in requirements.txt but absent from requirements.lock. "
         f"Regenerate:\n  uv pip compile {service}/requirements.txt "
-        f"--python-platform linux --python-version 3.11 --generate-hashes "
+        f"--python-platform linux --python-version 3.11.15 --generate-hashes "
         f"--output-file {service}/requirements.lock"
     )
 
@@ -158,6 +158,37 @@ def test_dockerfile_installs_the_lock_not_the_txt(service: str, dockerfile: str)
     assert "-r requirements.txt" not in code, (
         f"{dockerfile} still installs requirements.txt; that reintroduces "
         f"build-time resolution alongside the lock"
+    )
+
+
+@pytest.mark.parametrize("service", SERVICES)
+def test_lock_is_compiled_for_the_python_the_image_runs(service: str) -> None:
+    """The lock's `--python-version` must not be newer than the base image's Python.
+
+    The locks were compiled with a bare `--python-version 3.11`, which uv reads
+    as 3.11.0. soupsieve's fixed releases (3.0.2 and later) need Python 3.11.5
+    or newer, so the resolver could not select them and the CVE gate could not
+    be cleared, on an image that runs 3.11.15. Compiling for the image's exact
+    version fixes that, and makes this the invariant: a lock compiled for a
+    NEWER Python than the image runs may pin a package the image cannot install.
+    """
+    lock = (REPO / service / "requirements.lock").read_text(encoding="utf-8")
+    compiled = re.search(r"--python-version (\d+(?:\.\d+){1,2})", lock)
+    assert compiled, f"{service}/requirements.lock header names no --python-version"
+    dockerfile = (REPO / service / "Dockerfile").read_text(encoding="utf-8")
+    base = re.search(r"(?m)^FROM \S*python:(\d+\.\d+\.\d+)", dockerfile)
+    assert base, f"{service}/Dockerfile names no python:X.Y.Z base image"
+
+    compiled_for = tuple(int(p) for p in compiled.group(1).split("."))
+    image_runs = tuple(int(p) for p in base.group(1).split("."))
+    assert compiled_for[:2] == image_runs[:2], (
+        f"{service}: lock compiled for Python {compiled.group(1)} but the image "
+        f"runs {base.group(1)}"
+    )
+    assert compiled_for <= image_runs, (
+        f"{service}: lock compiled for Python {compiled.group(1)}, which is newer "
+        f"than the {base.group(1)} the image runs. Recompile with "
+        f"--python-version {base.group(1)}."
     )
 
 

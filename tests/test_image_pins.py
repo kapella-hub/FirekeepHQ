@@ -554,7 +554,7 @@ def test_all_five_python_base_images_pin_the_same_digest():
     assert len(tags) == 1, "python base images name different tags:\n" + _report(refs)
     assert next(iter(tags)).startswith("3.11"), (
         "python base image is no longer on the 3.11 line the locks are compiled "
-        f"for (`--python-version 3.11`): {sorted(tags)}"
+        f"for (`--python-version 3.11.15`): {sorted(tags)}"
     )
     digests = {split_ref(r.raw)[2] for r in refs}
     assert len(digests) == 1, "python base images pin different digests:\n" + _report(refs)

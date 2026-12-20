@@ -235,13 +235,19 @@ and failing in a clean venv resolving 0.140, both allowed by `fastapi>=0.115,<1`
 Regenerate after editing any `requirements.txt` (CI fails if they drift):
 
 ```bash
-uv pip compile <svc>/requirements.txt --python-platform linux --python-version 3.11   --generate-hashes --output-file <svc>/requirements.lock
+uv pip compile <svc>/requirements.txt --python-platform linux --python-version 3.11.15   --generate-hashes --output-file <svc>/requirements.lock
 ```
 
 `--python-platform linux` matters: the lock is generated on whatever machine you are on
 but must install in the pinned `python:3.11.15-slim` base (see "Image pinning" below —
 a base bump is also a lock-compatibility question). Verified by building all four images and
 importing each service's modules.
+
+`--python-version` names the base image's exact version, not a bare `3.11`. uv reads
+`3.11` as 3.11.0, and a package whose fixed release needs a later patch level cannot
+then be selected: soupsieve's fixes need Python 3.11.5+, so the CVE gate could not be
+cleared for an image that runs 3.11.15. `tests/test_requirements_lock.py` asserts the
+lock is never compiled for a newer Python than the image runs.
 
 Hashes put pip in `--require-hashes` mode implicitly — every requirement must be pinned
 and hashed, and a re-uploaded artifact fails the build rather than installing.
@@ -311,7 +317,7 @@ docker buildx imagetools inspect redis:7.5.0-alpine
 Constraints the guard enforces beyond "has a digest": all five Python bases
 (root, cortex, bridge, sentinel, relay — `python:3.11.15-slim` today) share one digest
 and one tag, and that tag stays on the 3.11 line the locks are compiled for
-(`uv pip compile --python-version 3.11`); the two compose
+(`uv pip compile --python-version 3.11.15`); the two compose
 `ollama/ollama` services share one digest (`ollama-pull` populates the model store the
 `ollama` service reads); any tag appearing in more than one file resolves to the same
 digest; and the datastore versions named in `docs/THIRD-PARTY-DATASTORES.md`'s summary
