@@ -43,7 +43,7 @@ WORKDIR /app
 # fails the build loudly instead of installing.
 #
 # Regenerate after editing requirements.txt (CI fails if they drift):
-#   uv pip compile <svc>/requirements.txt --python-platform linux #     --python-version 3.11 --generate-hashes --output-file <svc>/requirements.lock
+#   uv pip compile <svc>/requirements.txt --python-platform linux #     --python-version 3.11.15 --generate-hashes --output-file <svc>/requirements.lock
 COPY bridge/requirements.txt bridge/requirements.lock ./
 RUN pip install --no-cache-dir -r requirements.lock
 
