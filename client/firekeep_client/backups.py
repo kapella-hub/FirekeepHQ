@@ -33,6 +33,7 @@ import getpass
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -310,6 +311,20 @@ def server_host(cfg) -> str:
         return "YOUR-SERVER"
 
 
+_POLICY_TIME = re.compile(r"\bnightly (\d{1,2}:\d{2})\b")
+
+
+def _schedule_hint(payload) -> str:
+    """"HH:MM server time", from the server's own policy string.
+
+    The time is the deployment's choice (`FIREKEEP_BACKUP_TIME`), so the client
+    must not print one of its own. An older server, or a policy string this
+    cannot read, gets the long-standing default rather than no hint at all."""
+    policy = payload.get("policy") if isinstance(payload, dict) else None
+    found = _POLICY_TIME.search(str(policy or ""))
+    return f"{found.group(1) if found else '04:30'} server time"
+
+
 # --- actions -----------------------------------------------------------------
 
 def action_status(args) -> int:
@@ -396,7 +411,7 @@ def action_link(args) -> int:
               "against, so this key cannot be proven to work.\n"
               "firekeep backup: nothing stored — an unverified key is exactly the "
               "failure `link` exists to prevent. Run it again after the first "
-              "nightly backup (04:30 server time).", file=sys.stderr)
+              f"nightly backup ({_schedule_hint(payload)}).", file=sys.stderr)
         return 1
 
     url = _artifact_url(ep, str(newest["stamp"]), MANIFEST_NAME)

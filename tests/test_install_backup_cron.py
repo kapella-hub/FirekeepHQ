@@ -71,6 +71,100 @@ def test_installs_the_nightly_line_at_0430(tmp_path):
     assert ">> /var/log/firekeep-backup.log 2>&1" in line
 
 
+def _cron_time(tmp_path: Path, *, env: str | None = None, dotenv: str | None = None):
+    """Run backup_cron_time against a fake checkout; returns (stdout, stderr)."""
+    root = tmp_path / "checkout"
+    root.mkdir(exist_ok=True)
+    if dotenv is not None:
+        # newline="" so a "\r\n" in the fixture reaches bash as written.
+        with open(root / ".env", "w", encoding="utf-8", newline="") as fh:
+            fh.write(dotenv)
+    prefix = f"export FIREKEEP_BACKUP_TIME='{env}'; " if env is not None else \
+        "unset FIREKEEP_BACKUP_TIME; "
+    result = subprocess.run(
+        [BASH, "-c", f'set -euo pipefail; source "{_p(LIB)}"; {prefix}'
+                     f'backup_cron_time "{_p(root)}"'],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout.strip(), result.stderr
+
+
+class TestBackupTimeIsADeploymentSetting:
+    """WHY THIS EXISTS. The snapshot stops neo4j, qdrant and redis for 1-3
+    minutes, and 04:30 on a UTC server is 21:30 in Denver: one workstation's
+    hook log shows the Keep refusing every call at exactly 04:30Z on five
+    evenings in three weeks. The guide said "edit the crontab line to move it",
+    but install_backup_cron rewrites that line on every update.sh, so a
+    hand-moved schedule silently moved back. The time has to live where the
+    updater reads it."""
+
+    def test_default_is_0430_with_no_setting_anywhere(self, tmp_path):
+        assert _cron_time(tmp_path) == ("04:30", "")
+
+    def test_reads_the_deployments_dotenv(self, tmp_path):
+        out, err = _cron_time(tmp_path, dotenv="NEO4J_PASSWORD=x\nFIREKEEP_BACKUP_TIME=11:00\n")
+        assert (out, err) == ("11:00", "")
+
+    def test_the_environment_wins_over_dotenv(self, tmp_path):
+        out, _ = _cron_time(tmp_path, env="02:15", dotenv="FIREKEEP_BACKUP_TIME=11:00\n")
+        assert out == "02:15"
+
+    def test_dotenv_spellings_compose_accepts_are_accepted_here(self, tmp_path):
+        """Quoted, CRLF from a Windows editor, trailing inline comment."""
+        for written in ('FIREKEEP_BACKUP_TIME="11:00"\n',
+                        "FIREKEEP_BACKUP_TIME=11:00\r\n",
+                        "FIREKEEP_BACKUP_TIME=11:00   # 4am Denver\n",
+                        "FIREKEEP_BACKUP_TIME='11:00'\n"):
+            assert _cron_time(tmp_path, dotenv=written) == ("11:00", ""), written
+
+    def test_single_digit_hour_is_padded(self, tmp_path):
+        assert _cron_time(tmp_path, env="9:05")[0] == "09:05"
+
+    def test_an_unusable_value_falls_back_and_says_so(self, tmp_path):
+        """A typo must not leave the deployment with NO nightly backup, and
+        must not pass silently either."""
+        for bad in ("24:00", "12:60", "4.30", "soon", "11:00pm", "* * * * *"):
+            out, err = _cron_time(tmp_path, env=bad)
+            assert out == "04:30", bad
+            assert "FIREKEEP_BACKUP_TIME" in err and "04:30" in err, bad
+
+    def test_the_cron_line_is_written_at_the_configured_time(self, tmp_path):
+        """Leading zeros stripped: `08` is not a number to cron or to bash."""
+        table = tmp_path / "crontab.txt"
+        table.write_text("", encoding="utf-8")
+        script = (
+            f'set -euo pipefail; source "{_p(LIB)}"; '
+            + CRON_STUB.format(table=_p(table))
+            + 'export FIREKEEP_BACKUP_TIME=08:09; '
+            + 'install_backup_cron /opt/Firekeep /var/log/firekeep-backup.log'
+        )
+        result = subprocess.run([BASH, "-c", script], capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        lines = [ln for ln in table.read_text(encoding="utf-8").splitlines()
+                 if "backup-cron" in ln]
+        assert len(lines) == 1 and lines[0].startswith("9 8 * * * cd /opt/Firekeep "), lines
+        # stdout is still ONLY the log path: both callers capture it.
+        assert result.stdout.strip() == "/var/log/firekeep-backup.log"
+
+    def test_an_update_keeps_a_moved_schedule_instead_of_resetting_it(self, tmp_path):
+        """The regression this setting exists for: with the time in .env, running
+        the installer's helper again (what update.sh does) lands on 11:00 again."""
+        root = tmp_path / "checkout"
+        root.mkdir()
+        (root / ".env").write_text("FIREKEEP_BACKUP_TIME=11:00\n", encoding="utf-8")
+        result, table = _install_cron(tmp_path, repo_root=_p(root), times=2)
+        assert result.returncode == 0, result.stderr
+        lines = [ln for ln in table.splitlines() if "backup-cron" in ln]
+        assert len(lines) == 1 and lines[0].startswith("0 11 * * * "), table
+
+    def test_both_scripts_print_the_time_they_scheduled(self):
+        for script in (INSTALL_SH, UPDATE_SH):
+            text = script.read_text(encoding="utf-8")
+            assert "Nightly backup scheduled: 04:30" not in text, script.name
+            assert 'backup_cron_time "$(pwd)"' in text, script.name
+
+
 def test_installing_twice_leaves_exactly_one_line(tmp_path):
     """Idempotence is the whole reason update.sh may run this on every update."""
     result, table = _install_cron(tmp_path, times=2)

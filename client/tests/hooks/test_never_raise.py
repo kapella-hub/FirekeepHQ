@@ -49,3 +49,31 @@ def test_run_never_raises_on_missing_config(core, default, no_config_env):
     hook_name = core.__name__.rsplit(".", 1)[-1]
     contents = log_file.read_text(encoding="utf-8")
     assert hook_name in contents
+
+
+def test_a_crash_names_the_line_that_raised(no_config_env):
+    """`session_end | run() crashed: PermissionError(13, 'Access is denied')`
+    was logged twice on one workstation and could not be traced: three calls in
+    that core can raise it and the line recorded none of them. The last-resort
+    log entry is the only evidence a machine-specific crash leaves."""
+    from firekeep_client.hooks import never_raise
+
+    @never_raise({})
+    def run(payload):
+        return _deeper()
+
+    def _deeper():
+        raise PermissionError(13, "Access is denied")
+
+    assert run({}) == {}
+    line = (no_config_env["logs"] / "hooks.log").read_text(encoding="utf-8").strip()
+    assert "run() crashed: PermissionError(13, 'Access is denied')" in line
+    assert " at test_never_raise.py:" in line and " in _deeper" in line
+    # Basename only: this file is what a user pastes into a bug report.
+    assert str(no_config_env["logs"].parent) not in line
+
+
+def test_crash_site_is_empty_rather_than_raising_without_a_traceback():
+    from firekeep_client.hooks import _crash_site
+
+    assert _crash_site(RuntimeError("never raised, so no traceback")) == ""

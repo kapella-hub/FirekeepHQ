@@ -461,6 +461,14 @@ services:
       SKILL_LADDER_PROMOTE_MIN_SUCCESSES: ${SKILL_LADDER_PROMOTE_MIN_SUCCESSES:-3}
       SKILL_LADDER_PROMOTE_MIN_AGENTS: ${SKILL_LADDER_PROMOTE_MIN_AGENTS:-2}
       SKILL_LADDER_TRIAL_TTL_DAYS: ${SKILL_LADDER_TRIAL_TTL_DAYS:-30}
+      # When the nightly backup runs, HH:MM in the HOST's local time. cortex only
+      # REPORTS it (GET /ops/backups "policy", shown by `firekeep doctor` and the
+      # dashboard); the schedule itself is the host cron line that install.sh and
+      # update.sh write from this same .env value (backup_cron_time in
+      # deploy/lib.sh). The snapshot stops neo4j, qdrant and redis for 1-3
+      # minutes, so pick an hour nobody is working — 04:30 on a UTC server is
+      # mid-evening in the Americas. Re-run update.sh after changing it.
+      FIREKEEP_BACKUP_TIME: ${FIREKEEP_BACKUP_TIME:-04:30}
       # Task 5 confused-deputy pin: env_file imports the WHOLE .env, so
       # cortex-api would otherwise inherit the eval:grade-carrying bridge key.
       # Mirrors the FIREKEEP_API_KEY pin on cortex-mcp below.

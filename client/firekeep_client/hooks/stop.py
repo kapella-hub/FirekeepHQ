@@ -30,8 +30,19 @@ _FALLBACK_DEDUPE_TTL_SECONDS = 12 * 3600
 # completed it (live incident 2026-08-11). Completing only what you started or
 # resumed makes the dangerous call not happen at the source; the shim and
 # server narrow the remaining paths, but the instruction is the first line.
+#
+# "(not just this reply: follow-ups stay in this session)" is the second
+# correction to the same sentence, and it is terse because this message has a
+# size ceiling (tests/hooks/test_output_budget.py). This message is delivered
+# at EVERY turn end, and "if work is DONE" is true at the end of every answered
+# question — read literally it says to complete the session after each reply.
+# 35 of 40 sessions on 2026-12-18..19 were one chat turn each. Those came
+# mostly from a runtime with no Stop hook, so this sentence is not shown to be
+# the cause; it is corrected because it stated the same wrong rule as the
+# instructions that were. See the note above adapters.base.MEMORY_INSTRUCTIONS.
 _MSG = (
-    "Before ending: 1. If work is DONE and YOU started or resumed a session in "
+    "Before ending: 1. If the TASK is DONE (not just this reply: follow-ups "
+    "stay in this session) and YOU started or resumed a session in "
     "THIS conversation (you received its session_id from ctx_start_session / "
     "ctx_resume_session), call ctx_complete_session for that session with an "
     "outcome summary. If you started none, complete nothing — a parallel "

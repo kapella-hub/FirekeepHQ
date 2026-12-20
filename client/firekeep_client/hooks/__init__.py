@@ -2,11 +2,36 @@
 from __future__ import annotations
 
 import functools
+import os
+import traceback
 from typing import Any, Callable, TypeVar
 
 from firekeep_client import hooklog
 
 F = TypeVar("F", bound=Callable[..., Any])
+
+
+def _crash_site(exc: BaseException) -> str:
+    """" at <file>:<line> in <function>" for the frame that raised, or "".
+
+    The last-resort log line used to be the exception's repr and nothing else.
+    `session_end | run() crashed: PermissionError(13, 'Access is denied')`
+    appeared twice in one workstation's log (2026-12-02, 2026-12-11) and could
+    not be traced to a line: three different calls in that core can raise it.
+    A crash that only the user's machine can reproduce has to name itself.
+
+    File BASENAME only — hooks.log stays on the machine, but it is also what a
+    user pastes into a bug report, and a full path carries their home directory.
+    Never raises: this runs inside the handler of last resort.
+    """
+    try:
+        frames = traceback.extract_tb(exc.__traceback__)
+        if not frames:
+            return ""
+        last = frames[-1]
+        return f" at {os.path.basename(last.filename)}:{last.lineno} in {last.name}"
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def never_raise(default: Any) -> Callable[[F], F]:
@@ -45,7 +70,8 @@ def never_raise(default: Any) -> Callable[[F], F]:
                 from firekeep_client import resolver
                 if isinstance(e, resolver.ConfigMigrationConflict):
                     raise
-                hooklog.log_failure(hook_name, f"run() crashed: {e!r}", exc=e)
+                hooklog.log_failure(
+                    hook_name, f"run() crashed: {e!r}{_crash_site(e)}", exc=e)
                 if isinstance(default, dict):
                     return dict(default)
                 if isinstance(default, list):

@@ -194,7 +194,59 @@ class TestTheMcpHandshakeCarriesItToo:
         """Sent once per session, but it competes with everything else in the
         handshake. Long instructions are skimmed."""
         n = len(MCP_SERVER_INSTRUCTIONS.splitlines())
-        assert n <= 20, f"MCP handshake instructions grew to {n} lines; keep it tight"
+        # 20 -> 21 on 2026-12-20, one line, for the one-session-per-conversation
+        # rule (TestOneConversationIsOneSession below): the handshake is the only
+        # channel a hookless runtime with no rendered file receives, and that is
+        # where the per-message sessions came from.
+        assert n <= 21, f"MCP handshake instructions grew to {n} lines; keep it tight"
+
+
+class TestOneConversationIsOneSession:
+    """WHY THIS EXISTS. 35 of 40 Keep sessions on one workstation over
+    2026-12-18..19 were a single chat turn each: goals like "i bought it",
+    20-40 seconds long, each completed and distilled into memory. Every channel
+    said to complete the session "when the work is done" / "when done", and to a
+    model answering a question the work IS done at the end of every reply;
+    none said the next message belongs to the same session. Evals grade per
+    session, so a window of one-turn sessions has nothing in it to grade.
+
+    These assert the RULE is present on each channel, not its wording.
+    """
+
+    CHANNELS = {
+        "rendered file (claude/codex/kiro/opencode)": "MEMORY_INSTRUCTIONS",
+        "rendered file (generic, hookless)": "MEMORY_INSTRUCTIONS_NO_HOOKS",
+        "MCP handshake": "MCP_SERVER_INSTRUCTIONS",
+        "gateway handshake": "GATEWAY_INSTRUCTIONS",
+        "chat toolset handshake": "CHAT_INSTRUCTIONS",
+    }
+
+    @pytest.mark.parametrize("channel", sorted(CHANNELS))
+    def test_every_channel_says_a_follow_up_continues_the_session(self, channel):
+        from firekeep_client.adapters import base
+
+        low = " ".join(getattr(base, self.CHANNELS[channel]).lower().split())
+        assert "follow-up" in low, f"{channel}: nothing says a follow-up is the same session"
+        assert "continues" in low, channel
+
+    @pytest.mark.parametrize("channel", sorted(CHANNELS))
+    def test_every_channel_says_completion_is_per_task_not_per_reply(self, channel):
+        from firekeep_client.adapters import base
+
+        low = " ".join(getattr(base, self.CHANNELS[channel]).lower().split())
+        assert "each reply" in low, (
+            f"{channel}: 'complete when done' with no 'not each reply' is the "
+            "sentence that produced one session per message"
+        )
+
+    def test_the_stop_reminder_does_not_ask_for_completion_every_turn(self):
+        """It is delivered at EVERY turn end; an unqualified "if work is DONE"
+        is true after every answered question."""
+        from firekeep_client.hooks import stop
+
+        low = stop._MSG.lower()
+        assert "if work is done" not in low
+        assert "not just this reply" in low and "follow-ups" in low
 
     @pytest.mark.parametrize(
         "module",

@@ -59,8 +59,18 @@ def render_briefing(*, agent_id: str, goal: str, sections: dict[str, Section],
     surface exists, so the S1/S2/S3 defect classes cannot recur.
     """
     lines: list[str] = ["=== PRE-FLIGHT BRIEFING ==="]
-    if agent_id or goal:
-        lines.append(f"You are {agent_id}. Goal: {goal[:80]}.")
+    # Each clause only when there is something to put in it. The session-start
+    # hook calls GET /briefing BEFORE the agent has a goal (`goal=` is empty on
+    # every hook-driven session start), and the unconditional f-string rendered
+    # "You are marat_pc. Goal: ." at the top of every one of them — a line that
+    # tells the model its goal is a full stop.
+    goal_text = (goal or "").strip()[:80]
+    if agent_id and goal_text:
+        lines.append(f"You are {agent_id}. Goal: {goal_text}.")
+    elif agent_id:
+        lines.append(f"You are {agent_id}.")
+    elif goal_text:
+        lines.append(f"Goal: {goal_text}.")
 
     def emit(name: str, body_fn) -> None:
         sec = sections.get(name, {})

@@ -421,7 +421,9 @@ docker compose up -d --force-recreate dashboard
 # line — the helper greps the old one out first.
 echo ""
 if BACKUP_LOG="$(install_backup_cron "$(pwd)")"; then
-    echo "[OK] Nightly backup scheduled: 04:30 daily, keeping 7 nightly + 4 weekly"
+    # The helper already warned about an unusable FIREKEEP_BACKUP_TIME; asking
+    # again here is only to print the time it settled on.
+    echo "[OK] Nightly backup scheduled: $(backup_cron_time "$(pwd)" 2>/dev/null) daily (server time), keeping 7 nightly + 4 weekly"
     echo "     Log: ${BACKUP_LOG}   Archives: $(pwd)/backups"
 else
     echo "[WARN] The nightly backup could not be scheduled (see above)." >&2

@@ -112,8 +112,9 @@ claim you don't know about the user's own systems before calling it once. If a
 result names a vault key, follow up with vault_retrieve.
 
 Write as you go: ctx_update after each meaningful step, memory_learn the moment a
-fix works (including what failed first), skill_create after a hard-won fix,
-ctx_complete_session when done. Secrets go to vault_store, never memory_learn.
+fix works (including what failed first), skill_create after a hard-won fix. One
+conversation is one session: a follow-up continues it, and ctx_complete_session
+comes when the task, not each reply, is done. Secrets go to vault_store, never memory_learn.
 """
 
 mcp = FastMCP("FirekeepBridge", lifespan=_lifespan, instructions=_INSTRUCTIONS)
@@ -544,7 +545,10 @@ async def ctx_start_session(
 ) -> dict:
     """Start a new working session with a goal description.
 
-    Call this when beginning a new task. If you already have an active session,
+    Call this ONCE, when beginning a new task. A follow-up message in the same
+    conversation — a next step, a correction, another question about the same
+    thing — is not a new task: keep using the session you already have
+    (ctx_update), do not start another. If you already have an active session,
     it will be automatically paused.
 
     Args:
@@ -875,7 +879,10 @@ async def ctx_complete_session(
 ) -> dict:
     """Mark the current session as completed and save learnings to long-term memory.
 
-    Call this when your task is done. Pass `task_result` — "success", "partial", or
+    Call this when your task is done — the whole task the user came with, not
+    each reply: a session that is completed after every answer and reopened for
+    the next message leaves nothing for evals to grade and one memory per chat
+    turn. Pass `task_result` — "success", "partial", or
     "failure" — grading the TASK you were doing, not whether this RPC call itself
     worked. That grade is the default expectation of every call, not an optional
     extra: an ungraded completion tells the memory system nothing about whether the

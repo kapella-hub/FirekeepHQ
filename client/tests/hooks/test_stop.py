@@ -65,6 +65,43 @@ class TestGitHelper:
         assert seen_cwd
         assert all(c is None for c in seen_cwd)
 
+    def test_a_non_ascii_commit_subject_survives_the_snapshot(
+            self, client_env, tmp_path, monkeypatch):
+        """git writes UTF-8; `text=True` alone decoded it with the locale's code
+        page, so on Windows an em dash in a commit subject was stored as three
+        cp1252 characters. Seen live in a queued distill task, 2026-12-18. The
+        snapshot is read back by session resumption and Night Shift, so the
+        garbling was kept, not just displayed.
+
+        A real repository and a real git, on purpose: a mocked subprocess would
+        only prove the keyword argument is passed."""
+        import shutil
+        import subprocess
+
+        import pytest
+
+        from firekeep_client.hooks import _git
+
+        if shutil.which("git") is None:
+            pytest.skip("git not installed")
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        subject = "release: 0.6.2 \u2014 first published; caf\u00e9"
+        env_git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                   "-c", "commit.gpgsign=false"]
+        subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
+        (repo / "a.txt").write_text("x", encoding="utf-8")
+        subprocess.run([*env_git, "add", "a.txt"], cwd=repo, check=True, capture_output=True)
+        subprocess.run([*env_git, "commit", "-q", "-m", subject], cwd=repo, check=True,
+                       capture_output=True)
+
+        # Fails without the explicit encoding on any machine whose locale is
+        # not UTF-8 (every stock Windows install); passes either way on Linux
+        # and macOS CI, where the locale already is.
+        snap = _git.workspace_snapshot(cwd=str(repo))
+        assert subject in snap
+        assert "\u00e2\u20ac" not in snap   # the cp1252 reading of E2 80 94
+
 
 class TestStop:
     def test_stop_never_deregisters_presence(self, client_env, monkeypatch):
