@@ -209,6 +209,13 @@ cd client && python -m pytest tests/test_e2e_bootstrap.py -m e2e -q
   - **Sessions.** The `ctx_start_session` and `ctx_complete_session`
     descriptions and the on-connect instructions say that a follow-up message
     continues the same session. This is wording, not enforcement.
+  - **Security patch.** The four service images ship dnspython 2.9.2
+    (CVE-2026-128089) and opentelemetry-api 1.45.2 (CVE-2026-126360); cortex
+    also ships soupsieve 4.1.6 (CVE-2026-126190, -126191, -126192, -126193).
+    The locks are now compiled for Python 3.11.15, the base image's version;
+    compiled for 3.11.0, the resolver could not select the fixed soupsieve.
+    `async-timeout` leaves the images as a result (redis needs it only below
+    Python 3.11.3). `pip-audit --strict` is clean for all four.
   No schema migration; amd64 + arm64.
 - **1.10.1** — Fixes from the same review.
   - **One conversation is one session.** The rendered instructions, the
@@ -224,6 +231,9 @@ cd client && python -m pytest tests/test_e2e_bootstrap.py -m e2e -q
   - **Hook crash logs** name the file, line and function that raised.
   - **`firekeep backup link`** reads the backup time from the server instead
     of printing 04:30.
+  - **symdex 0.2.17.** C# `///` doc comments are read again. With
+    tree-sitter-c-sharp 0.25.0, which a fresh install resolves, every C#
+    symbol had an empty docstring.
   Needs `1.10.1` in the site's `allowed-versions.txt`.
 - **1.10.0** — For Firekeep Studio 0.6: the `studio` gateway toolset gains two
   writes, `memory_learn` and `skill_create`, for Studio's **Save to the Keep**
