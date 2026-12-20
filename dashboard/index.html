@@ -3005,7 +3005,11 @@ function loadBackups() {
         if (policyEl) policyEl.textContent = (d && d.policy) ? d.policy : '';
         clear(c);
         if (!list.length) {
-            c.appendChild(empty('No backups yet — the nightly snapshot runs at 04:30 server time.'));
+            // The time comes from the server's own policy string (FIREKEEP_BACKUP_TIME
+            // moves it), so this line cannot name an hour the host is not using.
+            var at = /nightly (\d{1,2}:\d{2})/.exec((d && d.policy) || '');
+            c.appendChild(empty('No backups yet — the nightly snapshot runs at '
+                + (at ? at[1] : '04:30') + ' server time.'));
             return;
         }
         var newest = indexed.length ? indexed[0] : null;

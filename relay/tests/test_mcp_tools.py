@@ -65,8 +65,12 @@ class TestInputValidation:
 
     @pytest.mark.asyncio
     async def test_claim_rejects_invalid_resource(self):
-        result = await relay_claim(resource_id="bad resource!")
+        # A control character is what stays refused: an id that is merely long
+        # or oddly spelled is canonicalised now (test_resource_id_paths.py),
+        # because refusing `Overture TPU @BBL.json` switched the lease gate off.
+        result = await relay_claim(resource_id="bad\nresource")
         assert "error" in result
+        assert "control characters" in result["error"]
 
 
 class TestContentLimits:

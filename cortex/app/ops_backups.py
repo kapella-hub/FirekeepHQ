@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -44,10 +45,32 @@ DEFAULT_BACKUPS_DIR = "/backups"
 DIR_PREFIX = "firekeep-backup-"
 STAMP_FORMAT = "%Y%m%dT%H%M%SZ"
 
-# Stated once, read by the doctor row and the dashboard card so the two cannot
-# describe different policies. Must stay in step with backup_retention_plan in
-# deploy/lib.sh, which is what actually enforces it.
-RETENTION_POLICY = "nightly 04:30 · keep 7 nightly + 4 weekly"
+DEFAULT_BACKUP_TIME = "04:30"
+_BACKUP_TIME = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+
+
+def backup_time() -> str:
+    """The HH:MM (server-local) the nightly cron line runs at.
+
+    `FIREKEEP_BACKUP_TIME` from the deployment's `.env`, which reaches this
+    process through compose and reaches the crontab through
+    `backup_cron_time` in deploy/lib.sh — the same variable, validated the same
+    way, so this string and the cron line cannot describe different schedules.
+    An unusable value falls back to the default on BOTH sides rather than
+    echoing a time the host is not using. Read per call, like `_backups_dir`.
+    """
+    raw = os.environ.get("FIREKEEP_BACKUP_TIME", "").strip().strip("\"'").strip()
+    match = _BACKUP_TIME.match(raw)
+    if not match:
+        return DEFAULT_BACKUP_TIME
+    return f"{int(match.group(1)):02d}:{int(match.group(2)):02d}"
+
+
+def retention_policy() -> str:
+    """Stated once, read by the doctor row and the dashboard card so the two
+    cannot describe different policies. The retention half must stay in step
+    with backup_retention_plan in deploy/lib.sh, which is what enforces it."""
+    return f"nightly {backup_time()} · keep 7 nightly + 4 weekly"
 
 
 def _backups_dir() -> Path:
@@ -175,13 +198,13 @@ def create_ops_backups_router() -> APIRouter:
         """
         root = _backups_dir()
         if not root.is_dir():
-            return {"enabled": False, "backups": [], "count": 0, "policy": RETENTION_POLICY}
+            return {"enabled": False, "backups": [], "count": 0, "policy": retention_policy()}
         backups = await run_in_threadpool(_scan, root)
         return {
             "enabled": True,
             "backups": backups,
             "count": len(backups),
-            "policy": RETENTION_POLICY,
+            "policy": retention_policy(),
         }
 
     @router.get("/{stamp}/{filename}")

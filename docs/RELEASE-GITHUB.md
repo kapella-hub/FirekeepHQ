@@ -190,6 +190,41 @@ To run it by hand on macOS/Linux:
 cd client && python -m pytest tests/test_e2e_bootstrap.py -m e2e -q
 ```
 
+- **server v1.8.1** — Fixes from a review of a live Keep.
+  - **Leases for long or unusual paths.** A lease `resource_id` longer than 200
+    characters, or holding a character outside the key charset (`@`, `(`, a
+    non-ASCII letter), was refused, and the pre-edit hook fails open, so those
+    edits ran with no lease check. Such an id is now mapped to a readable tail
+    plus a SHA-256 suffix. Ids that already fit are unchanged, so existing
+    leases keep their keys. Path traversal, control characters and ids over
+    4,096 characters are still refused.
+  - **`FIREKEEP_BACKUP_TIME`** (`HH:MM`, the host's local time, default
+    `04:30`) sets when the nightly backup runs. The snapshot stops neo4j,
+    qdrant and redis for 1-3 minutes, and `update.sh` rewrote a hand-edited
+    cron line back to 04:30 on every run. Set it in `.env` and re-run
+    `bash update.sh`. `GET /ops/backups` and the dashboard report the
+    configured time.
+  - **Briefing header.** A session start with no goal rendered "Goal: ."; the
+    clause is now left out.
+  - **Sessions.** The `ctx_start_session` and `ctx_complete_session`
+    descriptions and the on-connect instructions say that a follow-up message
+    continues the same session. This is wording, not enforcement.
+  No schema migration; amd64 + arm64.
+- **1.10.1** — Fixes from the same review.
+  - **One conversation is one session.** The rendered instructions, the
+    on-connect text and the stop-hook reminder said to complete the session
+    "when done", which a model reads as the end of every reply. They now say a
+    follow-up continues the session and completion comes when the task is
+    finished. Wording only; rendered instructions are re-rendered on update.
+  - **Git snapshot encoding (Windows).** Hook git output is decoded as UTF-8
+    instead of the ANSI code page, which stored non-ASCII commit subjects as
+    mojibake.
+  - **`session_end`** no longer abandons the whole hook when the registration
+    mark is held open by another process (`PermissionError` on Windows).
+  - **Hook crash logs** name the file, line and function that raised.
+  - **`firekeep backup link`** reads the backup time from the server instead
+    of printing 04:30.
+  Needs `1.10.1` in the site's `allowed-versions.txt`.
 - **1.10.0** — For Firekeep Studio 0.6: the `studio` gateway toolset gains two
   writes, `memory_learn` and `skill_create`, for Studio's **Save to the Keep**
   dialog. Both are typed by the human, never by an agent turn, and Studio always

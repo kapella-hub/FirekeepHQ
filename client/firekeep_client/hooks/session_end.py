@@ -79,8 +79,32 @@ def run(payload: dict) -> dict:
     # Shared keying authority: state.should_deregister/clear_registered, the
     # SAME scratch key session_start.py's mark_registered writes and the
     # sidecar's independent registration guard reads.
-    do_dereg = state.should_deregister(agent)
-    state.clear_registered(agent)  # consume the mark either way
+    #
+    # Both halves touch a scratch file another session's hook may hold open, and
+    # on Windows that is a PermissionError rather than a quiet no-op: unlink of a
+    # file with an open handle is refused. Unguarded, it escaped to
+    # @never_raise and the whole core was abandoned — logged live as
+    # `session_end | run() crashed: PermissionError(13, 'Access is denied')` on
+    # 2026-12-02 and 2026-12-11, with no deregister attempted either time. The
+    # log did not record which line raised (never_raise names the site now), so
+    # BOTH are guarded, each in the direction that cannot hurt a live session:
+    #   - cannot READ the mark  -> cannot tell whether a newer session owns this
+    #     presence entry, so do not deregister. A stale record is one bounded
+    #     entry the next session reclaims; a clobbered live one is a session
+    #     shown offline.
+    #   - cannot CLEAR the mark -> the decision is already made from a mark that
+    #     WAS read, so carry it out. The leftover mark only ever errs toward
+    #     skipping a future deregister, and it ages out of the race window in
+    #     seconds.
+    try:
+        do_dereg = state.should_deregister(agent)
+    except OSError as e:
+        hooklog.log_failure(_HOOK, f"registration mark unreadable, not deregistering: {e!r}")
+        do_dereg = False
+    try:
+        state.clear_registered(agent)  # consume the mark either way
+    except OSError as e:
+        hooklog.log_failure(_HOOK, f"registration mark not cleared: {e!r}")
 
     if do_dereg:
         try:

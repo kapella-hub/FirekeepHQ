@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -65,8 +66,9 @@ claim you don't know about the user's own systems before calling it once. If a
 result names a vault key, follow up with vault_retrieve.
 
 Write as you go: ctx_update after each meaningful step, memory_learn the moment a
-fix works (including what failed first), skill_create after a hard-won fix,
-ctx_complete_session when done. Secrets go to vault_store, never memory_learn.
+fix works (including what failed first), skill_create after a hard-won fix. One
+conversation is one session: a follow-up continues it, and ctx_complete_session
+comes when the task, not each reply, is done. Secrets go to vault_store, never memory_learn.
 """
 
 mcp = FastMCP("FirekeepRelay", instructions=_INSTRUCTIONS)
@@ -135,6 +137,28 @@ _VALID_NAME = re.compile(r'^[a-zA-Z0-9._-]{1,200}$')
 # resource_id is the final segment of `nr:lease:<id>`, so it cannot collide
 # across key families.
 _VALID_RESOURCE_ID = re.compile(r'^[a-zA-Z0-9._: -]{1,200}$')
+# That charset still did not cover the paths people actually edit. Measured on
+# one Windows workstation over six weeks (2026-11-09..12-20): 131 pre-edit lease
+# checks refused, every one for a path that was either LONGER than 200 chars
+# (an agent scratch workspace is ~230 before the filename) or held an ordinary
+# filename character outside the set (`Overture High Speed TPU @BBL H3C.json`).
+# The hook fails open, so each was an edit made with the coordination gate off.
+#
+# Widening the charset again would be the same fix a third time, and the next
+# file with a `(`, `+` or `é` in its name would be the fourth. So an id that
+# does not fit is CANONICALISED instead of refused: a readable tail plus a
+# SHA-256 of the whole id. The key that reaches Redis is still drawn from the
+# charset above — a glob or brace never gets into `nr:lease:<id>` — and every
+# caller agrees on it because the mapping happens here, once, for
+# relay_lease/relay_lease_status/relay_release/relay_claim alike. A client-side
+# mapping would only have fixed the hook's question, not the agent's lease.
+_UNSAFE_RESOURCE_ID_CHAR = re.compile(r'[^a-zA-Z0-9._: -]')
+_RESOURCE_ID_TAIL_CHARS = 120
+_RESOURCE_ID_DIGEST_HEX = 32
+# Bounds the work an id can cost (it is hashed), and no real path is near it:
+# Windows long paths stop at 32,767 UTF-16 units but a path anybody edits is in
+# the hundreds.
+_MAX_RAW_RESOURCE_ID = 4096
 _MAX_CONTENT_SIZE = 65536
 _MAX_LIMIT = 200
 
@@ -265,13 +289,33 @@ def _normalize_resource_id(resource_id: str) -> str:
     path = PurePosixPath(resource_id)
     if ".." in path.parts:
         raise ValueError("Invalid resource_id: path traversal is not allowed")
+    if len(resource_id) > _MAX_RAW_RESOURCE_ID:
+        raise ValueError(
+            f"Invalid resource_id: longer than {_MAX_RAW_RESOURCE_ID} characters"
+        )
+    # Control characters are never part of a path somebody is editing; refusing
+    # them keeps a newline or NUL out of the replay record and the log line.
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in resource_id):
+        raise ValueError("Invalid resource_id: control characters are not allowed")
     normalized = resource_id[1:] if resource_id.startswith("/") else resource_id
     normalized = normalized.replace("/", ".")
-    if not _VALID_RESOURCE_ID.match(normalized):
-        raise ValueError(
-            "Invalid resource_id: must be 1-200 alphanumeric/._- : or space chars"
-        )
-    return normalized
+    if not normalized:
+        # A bare "/" strips to nothing. The charset match used to refuse it;
+        # canonicalising would hand back a lease on the hash of "".
+        raise ValueError("Invalid resource_id: must not be empty")
+    if _VALID_RESOURCE_ID.match(normalized):
+        return normalized
+    # Too long, or a character outside the key charset: canonicalise (see
+    # _UNSAFE_RESOURCE_ID_CHAR). The digest is over the WHOLE normalized id, so
+    # two paths that share a tail cannot share a lease; the tail is there so a
+    # human reading `relay_lease_status` can still tell which file it is. The
+    # result matches _VALID_RESOURCE_ID, which makes this idempotent — a caller
+    # that echoes back the resource_id a lease returned gets the same key.
+    digest = hashlib.sha256(
+        normalized.encode("utf-8", "surrogatepass")
+    ).hexdigest()[:_RESOURCE_ID_DIGEST_HEX]
+    tail = _UNSAFE_RESOURCE_ID_CHAR.sub("_", normalized)[-_RESOURCE_ID_TAIL_CHARS:]
+    return f"{tail}.sha256-{digest}"
 
 
 @mcp.tool()

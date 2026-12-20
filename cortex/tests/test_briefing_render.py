@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from unittest.mock import MagicMock
@@ -86,6 +87,38 @@ def test_rendered_truncates_long_goal():
     header = [ln for ln in text.splitlines() if ln.startswith("You are")][0]
     assert "x" * 80 in header
     assert "x" * 81 not in header
+
+
+@pytest.mark.parametrize("goal", ["", "   ", None])
+def test_an_empty_goal_does_not_render_goal_full_stop(goal):
+    """The session-start hook asks for the briefing BEFORE the agent has a goal,
+    so `goal` is empty on every hook-driven start. The header used to be one
+    unconditional f-string and opened every such briefing with
+    "You are marat_pc. Goal: ." — seen live 2026-11-09 and again 2026-12-20."""
+    text = render_briefing(agent_id="marat_pc", goal=goal, sections=_base_sections(),
+                           instructions="i")
+    header = text.splitlines()[1]
+    assert header == "You are marat_pc."
+    assert "Goal:" not in text
+
+
+def test_a_goal_without_an_agent_id_still_renders_the_goal():
+    text = render_briefing(agent_id="", goal="ship it", sections=_base_sections(),
+                           instructions="i")
+    assert text.splitlines()[1] == "Goal: ship it."
+    assert "You are" not in text
+
+
+def test_agent_and_goal_render_together_unchanged():
+    text = render_briefing(agent_id="a", goal="ship it", sections=_base_sections(),
+                           instructions="i")
+    assert text.splitlines()[1] == "You are a. Goal: ship it."
+
+
+def test_no_agent_and_no_goal_renders_no_header_line():
+    text = render_briefing(agent_id="", goal="", sections=_base_sections(),
+                           instructions="i")
+    assert "You are" not in text and "Goal:" not in text
 
 
 def test_resumable_sessions_header_rendered_once():

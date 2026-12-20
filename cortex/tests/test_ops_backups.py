@@ -128,6 +128,47 @@ class TestStatusIsMemberReadable:
         assert body["policy"]
 
     @pytest.mark.asyncio
+    async def test_policy_names_the_default_time_when_none_is_configured(
+        self, redis, member_key, backups_dir, monkeypatch
+    ):
+        monkeypatch.delenv("FIREKEEP_BACKUP_TIME", raising=False)
+        async with _client(_app(redis)) as c:
+            resp = await c.get("/ops/backups", headers={"X-API-Key": member_key})
+        assert resp.json()["policy"] == "nightly 04:30 · keep 7 nightly + 4 weekly"
+
+    @pytest.mark.asyncio
+    async def test_policy_reports_the_configured_backup_time(
+        self, redis, member_key, backups_dir, monkeypatch
+    ):
+        """The cron line is written from FIREKEEP_BACKUP_TIME (deploy/lib.sh's
+        backup_cron_time). A status string still saying 04:30 on a deployment
+        that moved its backup to 11:00 would be `firekeep doctor` and the
+        dashboard describing a schedule the host is not running."""
+        monkeypatch.setenv("FIREKEEP_BACKUP_TIME", "11:00")
+        async with _client(_app(redis)) as c:
+            resp = await c.get("/ops/backups", headers={"X-API-Key": member_key})
+        assert resp.json()["policy"] == "nightly 11:00 · keep 7 nightly + 4 weekly"
+
+    @pytest.mark.parametrize("raw, shown", [
+        ("9:05", "09:05"),          # padded the way the installer prints it
+        ('"23:59"', "23:59"),       # a quoted .env value
+        ("  02:15  ", "02:15"),
+        ("24:00", "04:30"),         # not a time: the cron helper falls back too
+        ("4.30", "04:30"),
+        ("soon", "04:30"),
+        ("", "04:30"),
+    ])
+    def test_backup_time_validates_exactly_like_the_cron_helper(
+        self, raw, shown, monkeypatch
+    ):
+        """Both sides fall back to the default on a value they cannot use, so an
+        unusable setting cannot make the two disagree."""
+        from app.ops_backups import backup_time
+
+        monkeypatch.setenv("FIREKEEP_BACKUP_TIME", raw)
+        assert backup_time() == shown
+
+    @pytest.mark.asyncio
     async def test_status_never_reveals_file_names(self, redis, member_key, backups_dir):
         """Existence and age only (spec §3). Archive contents are admin
         territory, and a listing of them is the map to it."""

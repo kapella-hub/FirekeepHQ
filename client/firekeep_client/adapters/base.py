@@ -355,6 +355,19 @@ above when you're unsure.
 """
 
 
+# The "One conversation, one session" bullet (and its twins in
+# MCP_SERVER_INSTRUCTIONS and CHAT_INSTRUCTIONS) exists because of a measured
+# failure, not a style preference. On 2026-12-18..19 one workstation produced 35
+# Keep sessions out of 40 that were a single chat turn each — goals like "i
+# bought it" and "looks like it sold already", 20-40 seconds long, every one
+# completed and distilled into memory. The text used to say only "complete the
+# session when the work is done", and to a model answering a question the work
+# IS done at the end of every reply; nothing said the next message belonged to
+# the same session. The cost is not just clutter: evals grade per session, so a
+# 50-session window of one-turn sessions has no commands and no failures in it
+# and the outcome signal reads blank. stop._MSG carries the same rule for the
+# runtimes with a Stop hook; bridge's ctx_start_session/ctx_complete_session
+# descriptions carry it for a client that renders none of this.
 MEMORY_INSTRUCTIONS = """\
 ## Firekeep Memory
 
@@ -401,8 +414,11 @@ the session.
 - Secrets (passwords, tokens, keys, connection strings) → `vault_store`, NEVER
   `memory_learn`. Non-secret operational facts (IPs, URLs, hostnames, paths) →
   `memory_learn(namespace="infrastructure")`.
-- `ctx_complete_session(outcome=...)` when the work is done. Skipping it discards
-  the session.
+- One conversation, one session. A follow-up message — a next step, a
+  correction, "what about X?" — continues the session you already started:
+  `ctx_update` it, do not open another. `ctx_complete_session(outcome=...)` once,
+  when the task the user came with is finished or they move to a different one —
+  never at the end of each reply. Skipping it discards the session.
 
 **Declare consequential actions before taking them.** Before a risky or
 hard-to-reverse action (schema change, deletion, deploy, bulk edit), call
@@ -535,8 +551,9 @@ claim you don't know about the user's own systems before calling it once. If a
 result names a vault key, follow up with vault_retrieve.
 
 Write as you go: ctx_update after each meaningful step, memory_learn the moment a
-fix works (including what failed first), skill_create after a hard-won fix,
-ctx_complete_session when done. Secrets go to vault_store, never memory_learn.
+fix works (including what failed first), skill_create after a hard-won fix. One
+conversation is one session: a follow-up continues it, and ctx_complete_session
+comes when the task, not each reply, is done. Secrets go to vault_store, never memory_learn.
 
 When recalled knowledge shaped what you DID — you acted on it and it held, or it
 sent you the wrong way — call memory_feedback(memory_ids=[...], useful=...) with a
@@ -575,7 +592,9 @@ For operational or repeated-failure tasks, also check skill_recall(task).
 
 Working on something across turns? ctx_start_session(goal) opens a session — its
 response includes prior art: what the team already built or decided near your
-goal. ctx_update as you go, ctx_complete_session(outcome) when done.
+goal. Open it once: a follow-up message continues the same session (ctx_update
+as you go), and ctx_complete_session(outcome) comes when the task is finished,
+not after each reply.
 
 memory_learn the moment something worth keeping is decided or fixed (include
 what failed first). Never store secrets — no passwords, tokens or keys in

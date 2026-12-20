@@ -99,6 +99,83 @@ class TestSessionEnd:
         assert session_end.run({}) == {}
 
 
+class TestRegistrationMarkHeldByAnotherProcess:
+    """WHY THIS EXISTS. Logged live on 2026-12-02 and 2026-12-11:
+    `session_end | run() crashed: PermissionError(13, 'Access is denied')`.
+    On Windows, unlinking (and sometimes reading) a scratch file another
+    session's hook holds open is refused instead of succeeding. The two mark
+    operations ran unguarded, so the denial abandoned the whole core and no
+    deregister was attempted."""
+
+    DENIED = PermissionError(13, "Access is denied")
+
+    def test_a_mark_that_cannot_be_cleared_does_not_cancel_the_deregister(
+            self, client_env, monkeypatch):
+        from firekeep_client import state
+        from firekeep_client.hooks import session_end
+
+        def refuse(agent):
+            raise self.DENIED
+
+        monkeypatch.setattr(state, "clear_registered", refuse)
+        calls = _record_calls(monkeypatch)
+        assert session_end.run({}) == {}
+        assert "relay_deregister" in [t for t, _ in calls]
+
+    def test_a_mark_that_cannot_be_cleared_still_honours_the_race_window(
+            self, client_env, monkeypatch):
+        """The decision comes from the mark that WAS read; failing to delete it
+        afterwards must not flip a skip into a deregister."""
+        from firekeep_client import state
+        from firekeep_client.hooks import session_end
+
+        state.write_scratch(_MARK, str(int(time.time())))
+
+        def refuse(agent):
+            raise self.DENIED
+
+        monkeypatch.setattr(state, "clear_registered", refuse)
+        calls = _record_calls(monkeypatch)
+        session_end.run({})
+        assert "relay_deregister" not in [t for t, _ in calls]
+
+    def test_a_mark_that_cannot_be_read_does_not_deregister(
+            self, client_env, monkeypatch):
+        """Cannot tell whether a newer session owns this presence entry, so do
+        not tear it down: a stale record is one bounded entry, a clobbered live
+        one is a session shown offline."""
+        from firekeep_client import state
+        from firekeep_client.hooks import session_end
+
+        def refuse(agent, *a, **k):
+            raise self.DENIED
+
+        monkeypatch.setattr(state, "should_deregister", refuse)
+        calls = _record_calls(monkeypatch)
+        assert session_end.run({}) == {}
+        assert "relay_deregister" not in [t for t, _ in calls]
+
+    def test_neither_denial_reaches_the_last_resort_handler(
+            self, client_env, monkeypatch, tmp_path):
+        """Each is logged as what it is, not as `run() crashed`."""
+        from firekeep_client import state
+        from firekeep_client.hooks import session_end
+
+        monkeypatch.setenv("FIREKEEP_LOG_DIR", str(tmp_path))
+
+        def refuse(agent, *a, **k):
+            raise self.DENIED
+
+        monkeypatch.setattr(state, "should_deregister", refuse)
+        monkeypatch.setattr(state, "clear_registered", refuse)
+        _record_calls(monkeypatch)
+        session_end.run({})
+        log = (tmp_path / "hooks.log").read_text(encoding="utf-8")
+        assert "run() crashed" not in log
+        assert "registration mark unreadable" in log
+        assert "registration mark not cleared" in log
+
+
 class TestDispatcherWiring:
     def test_registered_as_a_dict_core(self):
         from firekeep_client.hooks import __main__ as dispatcher

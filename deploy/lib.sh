@@ -734,11 +734,52 @@ _backup_cron_log_path() {
     fi
 }
 
-# install_backup_cron <repo_root> [log_path]
-# Idempotently install the 04:30 nightly-backup cron line for THIS user.
+# backup_cron_time <repo_root>
+# Echo the HH:MM (24-hour, SERVER-LOCAL time) the nightly backup runs at:
+# FIREKEEP_BACKUP_TIME from the environment, else from <repo_root>/.env, else
+# 04:30. Always echoes a valid time and returns 0 — a typo in .env must move the
+# backup back to its default with a warning, never leave it unscheduled.
 #
-# 04:30 is deliberate: it is after the 03:30 night-shift cron, so the two never
-# contend for backup.sh's 1-3 minute quiesce window.
+# Why this is a setting and not "edit the crontab line", which is what the guide
+# used to say: install_backup_cron below greps the old line out and appends the
+# current one on EVERY update.sh, so a hand-edited schedule lasted exactly until
+# the next update and then moved back without a word. And the default does not
+# suit every deployment: the snapshot stops neo4j, qdrant and redis for 1-3
+# minutes, and on a UTC server 04:30 is 21:30 in Denver. One workstation's hook
+# log shows the Keep refusing every call ("Auth key store unreachable") at
+# exactly 04:30Z on five separate evenings in three weeks.
+#
+# Zero-padded on output so the cortex status string, the installer's summary and
+# the guide all print the same thing; install_backup_cron strips the padding
+# again because `08` is not a number cron (or bash arithmetic) accepts.
+backup_cron_time() {
+    local repo_root="${1:?repo root required}" raw
+    raw="${FIREKEEP_BACKUP_TIME-}"
+    [ -n "$raw" ] || raw="$(env_value "${repo_root}/.env" FIREKEEP_BACKUP_TIME)"
+    # .env values arrive as written: optionally quoted, with a CR from a Windows
+    # editor, or trailed by an inline comment — compose tolerates all three.
+    raw="${raw%%[[:space:]]#*}"
+    raw="$(printf '%s' "$raw" | tr -d "\"'\r" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+    if [ -z "$raw" ]; then
+        printf '04:30\n'
+        return 0
+    fi
+    if [[ "$raw" =~ ^([01]?[0-9]|2[0-3]):([0-5][0-9])$ ]]; then
+        printf '%02d:%02d\n' "$((10#${BASH_REMATCH[1]}))" "$((10#${BASH_REMATCH[2]}))"
+        return 0
+    fi
+    echo "WARNING: FIREKEEP_BACKUP_TIME='${raw}' is not a 24-hour HH:MM time —" \
+         "scheduling the nightly backup at the default 04:30 instead." >&2
+    printf '04:30\n'
+}
+
+# install_backup_cron <repo_root> [log_path]
+# Idempotently install the nightly-backup cron line for THIS user, at
+# backup_cron_time (04:30 unless FIREKEEP_BACKUP_TIME says otherwise).
+#
+# The 04:30 default is deliberate: it is after the 03:30 night-shift cron, so
+# the two never contend for backup.sh's 1-3 minute quiesce window. A deployment
+# that moves the backup should keep it off 03:30 for the same reason.
 #
 # grep-out + append, not "append if missing": a deployment that installed the
 # line under an older schedule, an older log path or a different checkout path
@@ -753,7 +794,11 @@ _backup_cron_log_path() {
 install_backup_cron() {
     local repo_root="${1:?repo root required}" log_path="${2-}"
     [ -n "$log_path" ] || log_path="$(_backup_cron_log_path "$repo_root")"
-    local line="30 4 * * * cd ${repo_root} && bash deploy/backup-cron.sh >> ${log_path} 2>&1"
+    local at hh mm
+    at="$(backup_cron_time "$repo_root")"
+    hh="${at%%:*}"
+    mm="${at##*:}"
+    local line="$((10#$mm)) $((10#$hh)) * * * cd ${repo_root} && bash deploy/backup-cron.sh >> ${log_path} 2>&1"
 
     if ! command -v crontab >/dev/null 2>&1; then
         echo "WARNING: no crontab on this host — the nightly backup was NOT scheduled." >&2

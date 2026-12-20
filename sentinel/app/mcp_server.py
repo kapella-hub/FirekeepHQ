@@ -55,8 +55,9 @@ claim you don't know about the user's own systems before calling it once. If a
 result names a vault key, follow up with vault_retrieve.
 
 Write as you go: ctx_update after each meaningful step, memory_learn the moment a
-fix works (including what failed first), skill_create after a hard-won fix,
-ctx_complete_session when done. Secrets go to vault_store, never memory_learn.
+fix works (including what failed first), skill_create after a hard-won fix. One
+conversation is one session: a follow-up continues it, and ctx_complete_session
+comes when the task, not each reply, is done. Secrets go to vault_store, never memory_learn.
 """
 
 mcp = FastMCP("FirekeepSentinel", instructions=_INSTRUCTIONS)

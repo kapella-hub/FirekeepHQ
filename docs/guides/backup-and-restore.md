@@ -12,7 +12,9 @@ restored every store and silently lost every vault secret.
 ## What runs automatically
 
 A root cron line (installed idempotently by `install.sh` and `update.sh`)
-runs `deploy/backup-cron.sh` at **04:30 server time**:
+runs `deploy/backup-cron.sh` at **04:30 server time** by default — set
+`FIREKEEP_BACKUP_TIME` in `.env` to move it (see [Configuration](#configuration);
+the snapshot is a 1–3 minute outage, so it belongs in an hour nobody works):
 
 1. **Cold snapshot** via the existing `deploy/backup.sh`, with
    `--exclude-models`: neo4j, qdrant and redis are stopped for the 1–3
@@ -112,13 +114,34 @@ healthy afterwards.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| cron schedule | `30 4 * * *` (root crontab) | edit the crontab line to move it |
+| `FIREKEEP_BACKUP_TIME` | `04:30` | when the nightly runs: 24-hour `HH:MM` in the **host's local time**, set in `.env`, applied by the next `bash update.sh` (or `install.sh`). An unusable value warns and falls back to `04:30` — it never leaves the backup unscheduled |
 | retention | 7 nightly + 4 weekly | `backup_retention_plan` in `deploy/lib.sh` |
 | `FIREKEEP_PREUPDATE_KEEP` | `3` | how many of `update.sh`'s pre-update snapshots rotation keeps (read by the nightly cron's environment) |
 | `--hot` (backup.sh) | off | snapshot without stopping stores — may be inconsistent, marked `hot` |
 | `--exclude-models` (backup.sh) | on for cron runs | manual `backup.sh` runs still include weights unless passed |
 | pull destination | `~/FirekeepBackups` | `firekeep backup pull --dest DIR` |
 | local pulls kept | 3 | older pulled dirs pruned by `pull` |
+
+**Move the backup with `FIREKEEP_BACKUP_TIME`, not by editing the crontab.**
+This table used to say "edit the crontab line to move it", and that did not
+survive an update: `install_backup_cron` removes the existing line and appends
+the current one on every `update.sh` (that is what keeps a deployment from
+accumulating one line per update), so a hand-moved schedule went back to 04:30
+at the next update without a word. The time now comes from `.env`
+(`backup_cron_time` in `deploy/lib.sh`), which the updater reads each run, and
+the same variable reaches cortex through compose so `GET /ops/backups`'s
+`policy` string — what `firekeep doctor` and the dashboard card print — names
+the hour the host actually uses.
+
+Why anyone needs to move it: the cold snapshot stops neo4j, qdrant and redis,
+and with redis down auth fails closed, so for those 1–3 minutes every Keep call
+is refused. 04:30 on a UTC server is 21:30 in Denver. One workstation's hook
+log (2026-11-09..12-20) shows `Auth key store unreachable — failing closed` at
+exactly 04:30Z on five separate evenings. Hooks fail open, so nothing breaks,
+but those turns ran with no recall, no lease check and no session context.
+Pick an hour your team is asleep, and keep it off 03:30 (the night-shift cron).
+Guards: `tests/test_install_backup_cron.py::TestBackupTimeIsADeploymentSetting`,
+`cortex/tests/test_ops_backups.py`.
 
 ## Migration — the identity-v2 freeze runbook
 

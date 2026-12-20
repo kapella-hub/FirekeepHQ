@@ -304,6 +304,29 @@ def test_link_refuses_when_there_is_nothing_to_verify_against(
     monkeypatch.setattr(backups, "get_json", _status_only(EMPTY_STATUS))
     assert cli.main(["backup", "link", "--key", "nxs_admin_key"]) == 1
     assert backups.admin_key() is None
+    assert "04:30 server time" in _out(capsys)
+
+
+def test_link_names_the_servers_backup_time_not_a_hard_coded_one(
+        configured, monkeypatch, capsys):
+    """The nightly time is the deployment's choice (FIREKEEP_BACKUP_TIME).
+    Telling someone to come back after 04:30 when their server backs up at
+    11:00 sends them back to the same refusal."""
+    moved = {"enabled": False, "backups": [],
+             "policy": "nightly 11:00 · keep 7 nightly + 4 weekly"}
+    monkeypatch.setattr(backups, "get_json", _status_only(moved))
+    assert cli.main(["backup", "link", "--key", "nxs_admin_key"]) == 1
+    out = _out(capsys)
+    assert "11:00 server time" in out
+    assert "04:30" not in out
+
+
+@pytest.mark.parametrize("payload", [
+    {}, {"policy": None}, {"policy": "keep 7 nightly"}, {"policy": 5}, None,
+])
+def test_schedule_hint_survives_an_older_or_odd_server(payload):
+    """An older server, or a policy string this cannot read, still gets a hint."""
+    assert backups._schedule_hint(payload) == "04:30 server time"
 
 
 def test_link_writes_the_key_into_the_backup_section_without_losing_the_server(
