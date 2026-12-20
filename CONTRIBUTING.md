@@ -153,7 +153,7 @@ install. Regenerate after any edit — CI fails on drift:
 
 ```bash
 uv pip compile <svc>/requirements.txt --python-platform linux \
-  --python-version 3.11 --generate-hashes --output-file <svc>/requirements.lock
+  --python-version 3.11.15 --generate-hashes --output-file <svc>/requirements.lock
 ```
 
 `--python-platform linux` is load-bearing: the lock is generated on your machine

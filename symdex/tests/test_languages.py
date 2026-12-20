@@ -597,6 +597,25 @@ def test_parse_csharp():
     assert color.kind == "type"
 
 
+def test_csharp_multi_line_doc_comment_has_no_blank_lines():
+    """tree-sitter-c-sharp 0.25.0 parses each `///` line as a
+    `documentation_comment` node that includes its line ending. Joined as-is,
+    a three-line summary came back with an empty line between each."""
+    source = (
+        "public class Ledger {\n"
+        "    /// <summary>\n"
+        "    /// Post one entry.\n"
+        "    /// </summary>\n"
+        "    public void Post(int amount) { }\n"
+        "}\n"
+    )
+    symbols = parse_file(source, "Ledger.cs", "csharp")
+
+    post = next((s for s in symbols if s.name == "Post"), None)
+    assert post is not None
+    assert post.docstring == "<summary>\nPost one entry.\n</summary>"
+
+
 # ---- Ruby parsing tests ----
 
 RUBY_SOURCE = '''

@@ -333,15 +333,27 @@ def _strip_quotes(text: str) -> str:
     return text
 
 
+# Node types a grammar uses for a comment. `documentation_comment` is what
+# tree-sitter-c-sharp 0.25.0 emits for a `///` line, which older releases parsed
+# as a plain `comment`. The dependency range is open, so a fresh install picked
+# the new grammar up and every C# symbol lost its docstring, with no error.
+_COMMENT_NODE_TYPES = ("comment", "line_comment", "block_comment", "documentation_comment")
+
+
+def _comment_text(node, source_bytes: bytes) -> str:
+    # A `documentation_comment` node includes its line ending; without the strip
+    # a run of `///` lines would come back with a blank line between each.
+    return source_bytes[node.start_byte:node.end_byte].decode("utf-8").rstrip("\r\n")
+
+
 def _extract_preceding_comments(node, source_bytes: bytes) -> str:
     """Extract comments that immediately precede a node."""
     comments = []
 
     # Walk backwards through siblings
     prev = node.prev_named_sibling
-    while prev and prev.type in ("comment", "line_comment", "block_comment"):
-        comment_text = source_bytes[prev.start_byte:prev.end_byte].decode("utf-8")
-        comments.insert(0, comment_text)
+    while prev and prev.type in _COMMENT_NODE_TYPES:
+        comments.insert(0, _comment_text(prev, source_bytes))
         prev = prev.prev_named_sibling
 
     # Fallback: if no comments found and this is the first child of its parent,
@@ -349,9 +361,8 @@ def _extract_preceding_comments(node, source_bytes: bytes) -> str:
     if not comments and node.parent:
         parent = node.parent
         prev_of_parent = parent.prev_named_sibling
-        while prev_of_parent and prev_of_parent.type in ("comment", "line_comment", "block_comment"):
-            comment_text = source_bytes[prev_of_parent.start_byte:prev_of_parent.end_byte].decode("utf-8")
-            comments.insert(0, comment_text)
+        while prev_of_parent and prev_of_parent.type in _COMMENT_NODE_TYPES:
+            comments.insert(0, _comment_text(prev_of_parent, source_bytes))
             prev_of_parent = prev_of_parent.prev_named_sibling
 
     if not comments:
