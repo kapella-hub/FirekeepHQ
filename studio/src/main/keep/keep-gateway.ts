@@ -128,7 +128,7 @@ export class KeepGateway implements KeepTimelineSource {
     return splitNumberedItems(await this.#call("skill_list", { status: "active", limit: 25 }));
   }
 
-  async team(): Promise<string> { return this.#call("relay_who_is_online", { include_idle: true }); }
+  async team(): Promise<string> { return formatOnline(await this.#call("relay_who_is_online", { include_idle: true })); }
 
   async highlights(): Promise<KeepHighlights> {
     const [online, bulletin, sessions] = await Promise.all([
@@ -136,7 +136,7 @@ export class KeepGateway implements KeepTimelineSource {
       this.#call("relay_read", { limit: 3 }),
       this.#call("ctx_list_sessions", { status: "paused", limit: 5 }),
     ]);
-    return { online, bulletin, paused: parsePausedSessions(sessions) };
+    return { online: formatOnline(online), bulletin: formatBulletin(bulletin), paused: parsePausedSessions(sessions) };
   }
 
   async feedback(memoryIds: readonly string[], useful: boolean, comment?: string): Promise<void> {
@@ -380,3 +380,31 @@ export function parsePausedSessions(text: string): KeepHighlights["paused"] {
     return [];
   }
 }
+
+/** Relay answers in JSON; people get a list. Text that is not that JSON is shown as it came. */
+export function formatOnline(text: string): string {
+  return formatRows(text, "agents", (agent) => {
+    const name = line(agent.agent_id);
+    if (!name) return null;
+    const goal = line(agent.goal);
+    return `- **${name}**${agent.status === "idle" ? " (idle)" : ""}${goal ? `: ${goal}` : ""}`;
+  });
+}
+
+export function formatBulletin(text: string): string {
+  return formatRows(text, "posts", (post) => {
+    const content = line(post.content);
+    const author = line(post.author);
+    return content ? `- ${author ? `**${author}**: ` : ""}${content}` : null;
+  });
+}
+
+function formatRows(text: string, key: string, row: (entry: Record<string, unknown>) => string | null): string {
+  let value: unknown;
+  try { value = JSON.parse(text); } catch { return text; }
+  const rows = value && typeof value === "object" ? (value as Record<string, unknown>)[key] : undefined;
+  if (!Array.isArray(rows)) return text;
+  return rows.flatMap((entry) => (entry && typeof entry === "object" ? row(entry as Record<string, unknown>) ?? [] : [])).join("\n");
+}
+
+function line(value: unknown): string { return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : ""; }

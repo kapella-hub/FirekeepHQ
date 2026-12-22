@@ -26,6 +26,7 @@ import { readReportFile, removeReportFile } from "./keep/report-file.js";
 import { ReceiptTracker } from "../core/keep/receipt-tracker.js";
 import { detectWorkspaceTestCommand } from "./workspace-detect.js";
 import { WorkspaceChangesService } from "./workspace-changes.js";
+import { resolveUserPath } from "./user-path.js";
 import { windowThemeColors } from "./window-theme.js";
 import { HttpSignedManifestSource, StudioUpdater } from "./studio-updater.js";
 
@@ -54,8 +55,9 @@ function createWindow(theme: ThemeMode): BrowserWindow {
     minWidth: 1000,
     minHeight: 680,
     show: false,
-    titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "hidden",
-    ...(process.platform === "darwin" ? {} : { titleBarOverlay: { color: colors.overlay, symbolColor: colors.symbols, height: 44 } }),
+    titleBarStyle: "hidden",
+    // The renderer reserves room for these buttons through the titlebar-area-x CSS variable the overlay exposes.
+    ...(process.platform === "darwin" ? { trafficLightPosition: { x: 16, y: 15 }, titleBarOverlay: { height: 44 } } : { titleBarOverlay: { color: colors.overlay, symbolColor: colors.symbols, height: 44 } }),
     backgroundColor: colors.background,
     webPreferences: {
       preload: join(currentDirectory, "../preload/index.cjs"),
@@ -325,6 +327,8 @@ app.whenReady().then(async () => {
   // Windows attributes toasts to this id; it must match the installer's appId.
   if (process.platform === "win32") app.setAppUserModelId("ai.firekeep.studio");
   packageSmokeTrace("app ready");
+  // The packaged smoke isolates PATH on purpose; everywhere else, agents must be found the way the user's shell finds them.
+  if (process.env.FIREKEEP_STUDIO_PACKAGE_SMOKE !== "1") process.env.PATH = await resolveUserPath();
   const controller = await createController();
   activeController = controller;
   // Studio needs no device or web permissions; deny every request and check.

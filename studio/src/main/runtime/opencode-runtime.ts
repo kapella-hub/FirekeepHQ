@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -16,12 +15,13 @@ import type {
 } from "../../core/runtime.js";
 import { createProcessTarget, runAcpConversation, type AcpTargetHandle } from "./kiro-runtime.js";
 import { probeVersion, runProcess, type ProcessResult } from "./process.js";
+import { launchInTerminal } from "./launch-login.js";
 
 interface OpenCodeRuntimeOptions {
   readonly command?: string;
   readonly targetFactory?: (args: readonly string[], cwd?: string, env?: Readonly<Record<string, string>>) => AcpTargetHandle;
   readonly runCommand?: (args: readonly string[]) => Promise<ProcessResult>;
-  readonly launchLogin?: () => void;
+  readonly launchLogin?: () => void | Promise<void>;
   readonly versionProbe?: () => Promise<{ found: boolean; version?: string; detail: string }>;
   readonly firekeepMemory?: boolean;
   readonly firekeepHooks?: boolean;
@@ -43,7 +43,7 @@ export class OpenCodeRuntime implements AgentRuntime {
   readonly #command: string;
   readonly #targetFactory: (args: readonly string[], cwd?: string, env?: Readonly<Record<string, string>>) => AcpTargetHandle;
   readonly #runCommand: (args: readonly string[]) => Promise<ProcessResult>;
-  readonly #launchLogin: () => void;
+  readonly #launchLogin: () => void | Promise<void>;
   readonly #versionProbe: () => Promise<{ found: boolean; version?: string; detail: string }>;
   readonly #appVersion: string;
 
@@ -51,11 +51,9 @@ export class OpenCodeRuntime implements AgentRuntime {
     this.#command = options.command ?? defaultOpenCodeCommand();
     this.#targetFactory = options.targetFactory ?? ((args, cwd, env) => createProcessTarget(this.#command, args, cwd, env));
     this.#runCommand = options.runCommand ?? ((args) => runProcess(this.#command, args, { timeoutMs: 20_000, outputLimit: 256 * 1024, env: { ...process.env, NO_COLOR: "1" } }));
-    this.#launchLogin = options.launchLogin ?? (() => {
-      // `opencode auth login` is an interactive terminal prompt, so it gets a console of its own.
-      const child = spawn(this.#command, ["auth", "login"], { detached: true, stdio: "ignore", windowsHide: false });
-      child.unref();
-    });
+    this.#launchLogin = options.launchLogin ?? (() =>
+      // `opencode auth login` is an interactive terminal prompt, so it gets a terminal of its own.
+      launchInTerminal(this.#command, ["auth", "login"]));
     this.#versionProbe = options.versionProbe ?? (() => probeVersion(this.#command));
     this.#appVersion = options.appVersion ?? process.env.npm_package_version ?? "development";
     const firekeepMemory = options.firekeepMemory ?? installedFirekeepMemory();
@@ -91,7 +89,7 @@ export class OpenCodeRuntime implements AgentRuntime {
   }
 
   async login(_request: LoginRequest): Promise<LoginResult> {
-    this.#launchLogin();
+    await this.#launchLogin();
     return { state: "external", message: "OpenCode's own provider sign-in was opened in a terminal. Studio never reads its credential store." };
   }
 

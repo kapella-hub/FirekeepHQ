@@ -139,7 +139,7 @@ function boundedChildOutput(childProcess, limit = 32_000) {
 function packagedExecutable() {
   if (process.platform === "win32") return join("release", "win-unpacked", "Firekeep Studio.exe");
   if (process.platform === "darwin") {
-    const candidates = [join("release", "mac-universal", "Firekeep Studio.app", "Contents", "MacOS", "Firekeep Studio"), join("release", "mac", "Firekeep Studio.app", "Contents", "MacOS", "Firekeep Studio")];
+    const candidates = ["mac-universal", "mac", "mac-arm64"].map((folder) => join("release", folder, "Firekeep Studio.app", "Contents", "MacOS", "Firekeep Studio"));
     return candidates.find(existsSync) ?? candidates[0];
   }
   return join("release", "linux-unpacked", "firekeep-studio");
@@ -289,6 +289,7 @@ async function waitForStudioLayout(cdp, timeoutMs) {
         rail: rect(rail),
         conversation: rect(conversation),
         keep: rect(keep),
+        brandIcon: rect(document.querySelector(".brand-icon")),
         settings: rect(settings),
         keepToggle: rect(keepToggle),
         keepToggleLabel: keepToggle.getAttribute("aria-label"),
@@ -307,7 +308,10 @@ function assertStudioLayout(layout) {
   if (layout.keep.left < layout.conversation.right - 1 || layout.keep.width < 280) {
     throw new Error(`keep-panel is not a right-hand column of at least 280px: ${JSON.stringify({ keep: layout.keep, conversation: layout.conversation })}`);
   }
-  if (layout.viewport.width - layout.settings.right < 138 || layout.viewport.width - layout.keepToggle.right < 138) {
+  if (process.platform === "darwin") {
+    if (layout.brandIcon.left < 72) throw new Error(`logo sits under the macOS window buttons: ${JSON.stringify(layout.brandIcon)}`);
+    if (layout.viewport.width - layout.settings.right > 24) throw new Error(`titlebar controls leave a gap for caption buttons macOS does not have: ${JSON.stringify(layout.settings)}`);
+  } else if (layout.viewport.width - layout.settings.right < 138 || layout.viewport.width - layout.keepToggle.right < 138) {
     throw new Error(`titlebar controls intrude into Windows caption controls: ${JSON.stringify({ settings: layout.settings, keepToggle: layout.keepToggle })}`);
   }
   if (layout.keepToggleLabel !== "Hide the Keep") throw new Error(`Keep toggle should read "Hide the Keep" while open: ${layout.keepToggleLabel}`);
