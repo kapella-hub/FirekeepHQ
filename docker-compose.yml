@@ -56,7 +56,12 @@ services:
     volumes:
       - neo4j_data:/data
     healthcheck:
-      test: ["CMD", "cypher-shell", "-u", "neo4j", "-p", "${NEO4J_PASSWORD}", "RETURN 1"]
+      # NOT cypher-shell: that starts a JVM. Measured 2026-12-22 on a 4-core VPS it
+      # took 4.4-5.1s per check (against the 5s timeout) and was running ~40% of
+      # the time, competing with ollama for CPU; recall's query embedding went from
+      # ~0.1s to as much as 4s under it, past the prompt hook's 2.5s budget. HTTP is
+      # served by the same DBMS process and answers in ~20ms. `wget` ships in the image.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "--tries=1", "--timeout=4", "http://localhost:7474"]
       interval: 10s
       timeout: 5s
       retries: 5
