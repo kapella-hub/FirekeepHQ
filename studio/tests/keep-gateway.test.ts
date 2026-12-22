@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import type { KeepStatus } from "../src/shared/keep.js";
-import { BACKOFF_MS, KeepGateway, parsePausedSessions, splitNumberedItems, STUDIO_TOOLS, type McpLike } from "../src/main/keep/keep-gateway.js";
+import { formatBulletin, formatOnline, BACKOFF_MS, KeepGateway, parsePausedSessions, splitNumberedItems, STUDIO_TOOLS, type McpLike } from "../src/main/keep/keep-gateway.js";
 import { McpStdioClient } from "../src/main/keep/mcp-stdio-client.js";
 
 const fakeServer = fileURLToPath(new URL("./helpers/fake-mcp-server.mjs", import.meta.url));
@@ -443,5 +443,16 @@ describe("KeepGateway restart", () => {
     await gateway.stop();
     await gateway.restart();
     expect(connect).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Relay replies as people read them", () => {
+  it("lists agents and posts instead of showing JSON", () => {
+    expect(formatOnline(JSON.stringify({ agents: [{ agent_id: "mac", goal: "Fix\nrecall", status: "active" }, { agent_id: "pc", goal: "", status: "idle" }], count: 2 }))).toBe("- **mac**: Fix recall\n- **pc** (idle)");
+    expect(formatBulletin(JSON.stringify({ posts: [{ author: "mac", content: "Deployed" }], count: 1 }))).toBe("- **mac**: Deployed");
+  });
+  it("is empty when there is nothing to list, and passes other text through", () => {
+    expect(formatBulletin('{"posts":[],"count":0}')).toBe("");
+    expect(formatOnline("codex@laptop")).toBe("codex@laptop");
   });
 });

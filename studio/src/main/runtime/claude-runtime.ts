@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -19,12 +18,13 @@ import { RUNTIME_EFFORTS } from "../../core/runtime.js";
 import { claudeUsageSample, parseClaudeUsage, sumRuntimeUsage } from "../../core/usage.js";
 import { ChildProcessJsonlTransport, JsonLineDecoder, type JsonlTransport } from "./jsonl-rpc.js";
 import { probeVersion, runProcess, type ProcessResult } from "./process.js";
+import { launchDetached } from "./launch-login.js";
 
 interface ClaudeRuntimeOptions {
   readonly command?: string;
   readonly processFactory?: (args: readonly string[], cwd?: string, env?: Readonly<Record<string, string>>) => JsonlTransport;
   readonly runCommand?: (args: readonly string[]) => Promise<ProcessResult>;
-  readonly launchLogin?: () => void;
+  readonly launchLogin?: () => void | Promise<void>;
   readonly versionProbe?: () => Promise<{ found: boolean; version?: string; detail: string }>;
   readonly firekeepMemory?: boolean;
   readonly firekeepHooks?: boolean;
@@ -37,17 +37,14 @@ export class ClaudeRuntime implements AgentRuntime {
   readonly #command: string;
   readonly #processFactory: (args: readonly string[], cwd?: string, env?: Readonly<Record<string, string>>) => JsonlTransport;
   readonly #runCommand: (args: readonly string[]) => Promise<ProcessResult>;
-  readonly #launchLogin: () => void;
+  readonly #launchLogin: () => void | Promise<void>;
   readonly #versionProbe: () => Promise<{ found: boolean; version?: string; detail: string }>;
 
   constructor(options: ClaudeRuntimeOptions = {}) {
     this.#command = options.command ?? (process.platform === "win32" ? "claude.exe" : "claude");
     this.#processFactory = options.processFactory ?? ((args, cwd, env) => new ChildProcessJsonlTransport(this.#command, args, { ...(cwd ? { cwd } : {}), env: { ...process.env, ...env } }));
     this.#runCommand = options.runCommand ?? ((args) => runProcess(this.#command, args, { timeoutMs: 15_000, outputLimit: 64 * 1024 }));
-    this.#launchLogin = options.launchLogin ?? (() => {
-      const child = spawn(this.#command, ["auth", "login"], { detached: true, stdio: "ignore", windowsHide: true });
-      child.unref();
-    });
+    this.#launchLogin = options.launchLogin ?? (() => launchDetached(this.#command, ["auth", "login"]));
     this.#versionProbe = options.versionProbe ?? (() => probeVersion(this.#command));
     const firekeepMemory = options.firekeepMemory ?? installedFirekeepMemory();
     const firekeepHooks = options.firekeepHooks ?? installedFirekeepHooks();
@@ -83,7 +80,7 @@ export class ClaudeRuntime implements AgentRuntime {
   }
 
   async login(_request: LoginRequest): Promise<LoginResult> {
-    this.#launchLogin();
+    await this.#launchLogin();
     return { state: "external", message: "Claude's provider-owned browser sign-in was launched. Studio never reads its credential store." };
   }
 

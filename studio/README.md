@@ -5,6 +5,17 @@ is a separate Electron application: it does not replace or fork the Python Clien
 The kit remains the source of truth for Keep connectivity, memory, hooks, instructions,
 personal mode, and runtime configuration.
 
+## Unreleased — macOS layout and agent discovery
+
+- **Title bar.** On macOS the logo and controls are laid out around the system window buttons,
+  and move back to the edge in full screen. Windows and Linux keep their caption-button space.
+- **Agents are found when Studio is opened from Finder.** macOS gives such an app a minimal
+  `PATH`, so agents installed with Homebrew, npm or nvm looked missing. Studio now reads `PATH`
+  from your login shell at startup (`src/main/user-path.ts`; at most 4 seconds, then it falls
+  back to the usual install folders). Started from a terminal, it uses that terminal's `PATH`.
+- **Connect** is offered only for an installed agent; one that is not installed says so. If a
+  sign-in cannot start, the dialog gives the reason. OpenCode's sign-in opens in Terminal on macOS.
+
 ## 0.6.2 — First published 0.6
 
 `studio-v0.6.0` and `studio-v0.6.1` were tagged and never published. 0.6.0 stopped at the

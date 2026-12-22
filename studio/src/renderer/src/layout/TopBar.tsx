@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, ChevronDown, Download, FolderOpen, RefreshCw, PanelRightClose, PanelRightOpen, Settings, Sparkles } from "lucide-react";
 import type { StudioUpdateState } from "../../../shared/ipc";
 import { FirekeepMark } from "../FirekeepMark.js";
-import { pathLeaf } from "../util.js";
+import { pathLeaf, shortcut } from "../util.js";
 
 export function TopBar({ workspacePath, recentWorkspaces, onChooseFolder, onSwitchWorkspace, onOpenSettings, update, onUpdate, keepPanelOpen, onToggleKeep, agentWorking = false, center, actions }: {
   readonly workspacePath: string | null;
@@ -59,7 +59,7 @@ export function TopBar({ workspacePath, recentWorkspaces, onChooseFolder, onSwit
       <div className="titlebar-actions">
         {update && update.phase !== "disabled" ? <StudioUpdateButton state={update} onAction={onUpdate} /> : null}
         {actions}
-        <button type="button" className="icon-button" aria-label={keepPanelOpen ? "Hide the Keep" : "Show the Keep"} aria-pressed={keepPanelOpen} title={keepPanelOpen ? "Hide the Keep (Ctrl+\\)" : "Show the Keep (Ctrl+\\)"} onClick={onToggleKeep}>{keepPanelOpen ? <PanelRightClose size={17} /> : <PanelRightOpen size={17} />}</button>
+        <button type="button" className="icon-button" aria-label={keepPanelOpen ? "Hide the Keep" : "Show the Keep"} aria-pressed={keepPanelOpen} title={`${keepPanelOpen ? "Hide" : "Show"} the Keep (${shortcut("\\")})`} onClick={onToggleKeep}>{keepPanelOpen ? <PanelRightClose size={17} /> : <PanelRightOpen size={17} />}</button>
         <button type="button" className="icon-button" aria-label="Settings" title="Settings" onClick={onOpenSettings}><Settings size={17} /></button>
       </div>
     </header>

@@ -116,15 +116,18 @@ export function SettingsSheet(props: SettingsSheetProps): React.JSX.Element {
   </div>;
 }
 
+const CONNECTION_LABELS: Readonly<Record<string, string>> = { ready: "Ready", missing: "Not installed", disconnected: "Disconnected", error: "Error", checking: "Checking" };
+
 function AgentsSection({ runtimes, diagnostics, primaryRuntimeId, reviewerRuntimeIds, refresh, choosePrimary, toggleReviewer, connect, disconnect }: SettingsSheetProps): React.JSX.Element {
   return <>
     <header className="runtime-manager-header">
-      <div><p className="eyebrow">AGENT CONTROL</p><h3>Agents &amp; accounts</h3><p>Switch the primary, assign reviewers, and manage provider accounts without keeping runtime infrastructure in the inspector.</p></div>
+      <div><h3>Agents &amp; accounts</h3><p>Choose which agent does the work, which ones review it, and sign in to each.</p></div>
       <button type="button" className="runtime-manager-refresh" onClick={refresh}><RefreshCw size={14} /> Refresh status</button>
     </header>
     <div className="runtime-manager-grid">
       {runtimes.map((runtime) => {
         const diagnostic = diagnostics[runtime.id];
+        const missing = diagnostic?.connection.state === "missing";
         const connected = diagnostic?.auth.state === "connected";
         const isPrimary = runtime.id === primaryRuntimeId;
         const reviewer = reviewerRuntimeIds.includes(runtime.id);
@@ -132,8 +135,8 @@ function AgentsSection({ runtimes, diagnostics, primaryRuntimeId, reviewerRuntim
         const canReview = runtime.capabilities.includes("review");
         const hasKeep = runtime.capabilities.includes("firekeep-memory");
         return <article className={`runtime-card ${isPrimary ? "primary" : ""}`} key={runtime.id} style={{ "--runtime-accent": runtime.accent ?? "#df7e45" } as React.CSSProperties}>
-          <div className="runtime-card-top"><span className="runtime-orb">{runtime.displayName[0]}</span><div><strong>{runtime.displayName}</strong><small>{runtime.transport}</small></div><span className={`status-pill ${diagnostic?.connection.state ?? "loading"}`}>{diagnostic?.connection.state ?? "checking"}</span></div>
-          <p>{diagnostic?.auth.label ?? diagnostic?.auth.detail ?? runtime.description}</p>
+          <div className="runtime-card-top"><span className="runtime-orb">{runtime.displayName[0]}</span><div><strong>{runtime.displayName}</strong><small>{runtime.transport}</small></div><span className={`status-pill ${diagnostic?.connection.state ?? "loading"}`}>{CONNECTION_LABELS[diagnostic?.connection.state ?? "checking"] ?? diagnostic?.connection.state}</span></div>
+          <p>{missing ? diagnostic?.connection.detail : diagnostic?.auth.label ?? diagnostic?.auth.detail ?? runtime.description}</p>
           <div className={`keep-capability ${hasKeep ? "connected" : "absent"}`}>
             {hasKeep ? <ShieldCheck size={11} /> : <AlertTriangle size={11} />}
             <span>{hasKeep ? `Keep memory${runtime.capabilities.includes("firekeep-hooks") ? " + automatic hooks" : " · recall on demand"}` : "Provider direct · no Keep memory"}</span>
@@ -141,7 +144,7 @@ function AgentsSection({ runtimes, diagnostics, primaryRuntimeId, reviewerRuntim
           <div className="runtime-card-actions">
             {canChat ? <button className={`runtime-use ${isPrimary ? "active" : ""}`} aria-label={isPrimary ? `${runtime.displayName} is in use` : `Use ${runtime.displayName} as primary`} aria-pressed={isPrimary} disabled={isPrimary} onClick={() => choosePrimary(runtime.id)}>{isPrimary ? <><CheckCircle2 size={12} /> In use</> : "Use"}</button> : null}
             {canReview ? <button className={reviewer ? "active" : ""} aria-label={reviewer ? `Remove ${runtime.displayName} reviewer` : `Add ${runtime.displayName} as reviewer`} aria-pressed={reviewer} onClick={() => toggleReviewer(runtime.id, reviewer)}>{reviewer ? "Reviewing" : "Review"}</button> : null}
-            {connected ? <button aria-label={`Disconnect ${runtime.displayName}`} title="Disconnect account" onClick={() => disconnect(runtime.id)}><LogOut size={13} /></button> : <button aria-label={`Connect ${runtime.displayName}`} onClick={() => connect(runtime.id)}><KeyRound size={13} /> Connect</button>}
+            {connected ? <button aria-label={`Disconnect ${runtime.displayName}`} title="Disconnect account" onClick={() => disconnect(runtime.id)}><LogOut size={13} /></button> : missing ? null : <button aria-label={`Connect ${runtime.displayName}`} onClick={() => connect(runtime.id)}><KeyRound size={13} /> Connect</button>}
           </div>
         </article>;
       })}

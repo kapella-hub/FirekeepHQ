@@ -80,13 +80,13 @@ function draftMission(checks: MissionSnapshot["checks"] = []): MissionSnapshot {
 
 let pushStudioEvent: ((event: StudioPushEvent) => void) | null = null;
 
-function installBridge(options: { readonly snapshot?: StudioSnapshot; readonly sessions?: readonly StudioSessionSummary[]; readonly models?: readonly RuntimeModel[] | (() => readonly RuntimeModel[]); readonly dashboardAvailable?: boolean; readonly events?: readonly RuntimeEvent[]; readonly decisionBoard?: DecisionBoardDocument; readonly pushEvents?: readonly StudioPushEvent[]; readonly clipboardText?: string; readonly update?: StudioUpdateState; readonly updateResult?: StudioUpdateState; readonly keepStatus?: KeepStatus; readonly testCommand?: string | null; readonly changes?: import("../src/core/workspace-changes.js").WorkspaceChanges; readonly changeDiff?: string; readonly keepItems?: readonly KeepItem[]; readonly keepStatusGate?: Promise<void>; readonly keepSearch?: (query: string) => Promise<StudioActionResult>; readonly keepTeam?: string; readonly readyRuntimeIds?: readonly string[]; readonly highlights?: KeepHighlights; readonly actionError?: { readonly actionType: StudioAction["type"]; readonly message: string } } = {}): ReturnType<typeof vi.fn<(action: StudioAction) => Promise<StudioActionResult>>> {
+function installBridge(options: { readonly snapshot?: StudioSnapshot; readonly sessions?: readonly StudioSessionSummary[]; readonly models?: readonly RuntimeModel[] | (() => readonly RuntimeModel[]); readonly dashboardAvailable?: boolean; readonly events?: readonly RuntimeEvent[]; readonly decisionBoard?: DecisionBoardDocument; readonly pushEvents?: readonly StudioPushEvent[]; readonly clipboardText?: string; readonly update?: StudioUpdateState; readonly updateResult?: StudioUpdateState; readonly keepStatus?: KeepStatus; readonly testCommand?: string | null; readonly changes?: import("../src/core/workspace-changes.js").WorkspaceChanges; readonly changeDiff?: string; readonly keepItems?: readonly KeepItem[]; readonly keepStatusGate?: Promise<void>; readonly keepSearch?: (query: string) => Promise<StudioActionResult>; readonly keepTeam?: string; readonly signedOutRuntimeIds?: readonly string[]; readonly readyRuntimeIds?: readonly string[]; readonly highlights?: KeepHighlights; readonly actionError?: { readonly actionType: StudioAction["type"]; readonly message: string } } = {}): ReturnType<typeof vi.fn<(action: StudioAction) => Promise<StudioActionResult>>> {
   let snapshot = options.snapshot ?? state();
   let sessions = [...(options.sessions ?? [{ id: "session-1", name: "UI test", color: "ember" as const, createdAt: "2026-08-24T00:00:00.000Z", updatedAt: "2026-08-24T00:00:00.000Z", eventCount: 0, nativeSessionIds: {} }])];
   const invoke = vi.fn(async (action: StudioAction): Promise<StudioActionResult> => {
     if (options.actionError?.actionType === action.type) return { type: "error", message: options.actionError.message };
     if (action.type === "bootstrap") return { type: "bootstrap", appName: "Firekeep Studio", version: "0.4.0", dashboardAvailable: options.dashboardAvailable ?? true, update: options.update ?? { phase: "idle", currentVersion: "0.4.0", availableVersion: null, progressPercent: null, automatic: true, detail: "Studio checks for verified updates automatically." }, snapshot, runtimes, events: options.events ?? [], sessions };
-    if (action.type === "runtime.probe") return { type: "diagnostics", items: runtimes.map((runtime) => ({ runtimeId: runtime.id, connection: !options.readyRuntimeIds || options.readyRuntimeIds.includes(runtime.id) ? { state: "ready", detail: "Ready" } : { state: "missing", detail: "Not installed" }, auth: { state: "connected", label: "Connected" } })) };
+    if (action.type === "runtime.probe") return { type: "diagnostics", items: runtimes.map((runtime) => ({ runtimeId: runtime.id, connection: !options.readyRuntimeIds || options.readyRuntimeIds.includes(runtime.id) || options.signedOutRuntimeIds?.includes(runtime.id) ? { state: "ready", detail: "Ready" } : { state: "missing", detail: "Not installed" }, auth: options.signedOutRuntimeIds?.includes(runtime.id) ? { state: "disconnected", detail: "Sign in" } : { state: "connected", label: "Connected" } })) };
     if (action.type === "command.execute") return { type: "command", result: { kind: "notice", title: "Doctor", body: "Kit looks healthy", tone: "success" }, snapshot, sessions, events: [] };
     if (action.type === "keep.highlights") return { type: "keep-highlights", highlights: options.highlights ?? { online: "", bulletin: "", paused: [] } };
     if (action.type === "runtime.models") return { type: "models", runtimeId: action.runtimeId, items: typeof options.models === "function" ? options.models() : options.models ?? [] };
@@ -429,14 +429,25 @@ describe("Firekeep Studio renderer", () => {
     expect(invoke).toHaveBeenCalledWith({ type: "primary.set", runtimeId: "beta" });
   });
 
-  it("offers Connect when no runtime is ready", async () => {
-    installBridge({ snapshot: state(null), readyRuntimeIds: [] });
+  it("offers Connect only for agents that are installed", async () => {
+    installBridge({ snapshot: state(null), readyRuntimeIds: [], signedOutRuntimeIds: ["alpha"] });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Connect Alpha" }));
+    expect(screen.queryByRole("button", { name: "Connect Beta" })).not.toBeInTheDocument();
+    expect(screen.getAllByText("Not installed").length).toBeGreaterThan(0);
     const dialog = await screen.findByRole("dialog", { name: /Connect Alpha/ });
     // Studio stores no secrets: an API key goes to the provider's own login.
     expect(dialog).not.toHaveTextContent(/credential service|stored encrypted/i);
     expect(dialog).toHaveTextContent("Studio does not store it");
+  });
+
+  it("shows why a sign-in could not start inside the Connect dialog", async () => {
+    installBridge({ snapshot: state(null), readyRuntimeIds: [], signedOutRuntimeIds: ["alpha"], actionError: { actionType: "runtime.login", message: "alpha is not installed" } });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Connect Alpha" }));
+    const dialog = await screen.findByRole("dialog", { name: /Connect Alpha/ });
+    fireEvent.submit(dialog);
+    await waitFor(() => expect(dialog).toHaveTextContent("alpha is not installed"));
   });
 
   it("lets the user change the agent from the Start card and cancel back", async () => {
@@ -1177,7 +1188,8 @@ describe("Firekeep Studio renderer", () => {
     const invoke = installBridge({ keepStatus: { state: "missing" } });
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Connect Studio to your team's Keep" })).toBeInTheDocument();
-    expect(screen.getByText(/irm https:\/\/firekeep.ai\/latest\/install.ps1/)).toBeInTheDocument();
+    expect(screen.getByText(/curl -fsSL https:\/\/firekeep.ai\/latest\/install/)).toBeInTheDocument();
+    expect(screen.queryByText(/install.ps1/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "I've installed it — retry" }));
     expect(invoke).toHaveBeenCalledWith({ type: "keep.retry" });
   });

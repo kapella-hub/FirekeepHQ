@@ -1,5 +1,4 @@
 import * as acp from "@agentclientprotocol/sdk";
-import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -20,6 +19,7 @@ import type {
 } from "../../core/runtime.js";
 import { RUNTIME_EFFORTS } from "../../core/runtime.js";
 import { probeVersion, runProcess, spawnRuntime, terminateProcessTree, type ProcessResult } from "./process.js";
+import { launchDetached } from "./launch-login.js";
 
 export interface AcpTargetHandle {
   readonly target: acp.Stream | acp.AgentApp;
@@ -31,7 +31,7 @@ interface KiroRuntimeOptions {
   readonly command?: string;
   readonly targetFactory?: (args: readonly string[], cwd?: string, env?: Readonly<Record<string, string>>) => AcpTargetHandle;
   readonly runCommand?: (args: readonly string[]) => Promise<ProcessResult>;
-  readonly launchLogin?: (device: boolean) => void;
+  readonly launchLogin?: (device: boolean) => void | Promise<void>;
   readonly versionProbe?: () => Promise<{ found: boolean; version?: string; detail: string }>;
   readonly agentName?: string | null;
   readonly appVersion?: string;
@@ -44,7 +44,7 @@ export class KiroRuntime implements AgentRuntime {
   readonly #command: string;
   readonly #targetFactory: (args: readonly string[], cwd?: string, env?: Readonly<Record<string, string>>) => AcpTargetHandle;
   readonly #runCommand: (args: readonly string[]) => Promise<ProcessResult>;
-  readonly #launchLogin: (device: boolean) => void;
+  readonly #launchLogin: (device: boolean) => void | Promise<void>;
   readonly #versionProbe: () => Promise<{ found: boolean; version?: string; detail: string }>;
   readonly #agentName: string | null;
   readonly #appVersion: string;
@@ -53,10 +53,7 @@ export class KiroRuntime implements AgentRuntime {
     this.#command = options.command ?? (process.platform === "win32" ? "kiro-cli.exe" : "kiro-cli");
     this.#targetFactory = options.targetFactory ?? ((args, cwd, env) => createProcessTarget(this.#command, args, cwd, env));
     this.#runCommand = options.runCommand ?? ((args) => runProcess(this.#command, args, { timeoutMs: 20_000, outputLimit: 64 * 1024 }));
-    this.#launchLogin = options.launchLogin ?? ((device) => {
-      const child = spawn(this.#command, ["login", ...(device ? ["--use-device-flow"] : [])], { detached: true, stdio: "ignore", windowsHide: true });
-      child.unref();
-    });
+    this.#launchLogin = options.launchLogin ?? ((device) => launchDetached(this.#command, ["login", ...(device ? ["--use-device-flow"] : [])]));
     this.#versionProbe = options.versionProbe ?? (() => probeVersion(this.#command));
     this.#agentName = options.agentName === undefined ? installedFirekeepAgent() : options.agentName;
     this.#appVersion = options.appVersion ?? process.env.npm_package_version ?? "development";
@@ -97,7 +94,7 @@ export class KiroRuntime implements AgentRuntime {
 
   async login(request: LoginRequest): Promise<LoginResult> {
     const device = request.method === "device";
-    this.#launchLogin(device);
+    await this.#launchLogin(device);
     return { state: "external", message: device ? "Kiro device sign-in was launched." : "Kiro browser sign-in was launched." };
   }
 

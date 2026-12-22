@@ -6,7 +6,7 @@ import type { FeedbackTarget, StudioAction, StudioActionResult } from "../../../
 import { KEEP_INSTALL_COMMANDS, type KeepItem, type KeepStatus } from "../../../shared/keep";
 import { CopyButton } from "../CopyButton.js";
 import { RichMarkdown } from "../RichMarkdown.js";
-import { ignore } from "../util.js";
+import { ignore, isWindowsPlatform } from "../util.js";
 
 export interface KeepPanelProps {
   readonly status: KeepStatus | null;
@@ -85,13 +85,14 @@ function FeedbackInvite({ onFeedback }: { readonly onFeedback: (choice: Feedback
 }
 
 function MissingCard({ onRetry }: Pick<KeepPanelProps, "onRetry">): React.JSX.Element {
+  const command = isWindowsPlatform() ? KEEP_INSTALL_COMMANDS.windows : KEEP_INSTALL_COMMANDS.unix;
   return <div className="keep-state-card">
     <h3>Connect Studio to your team's Keep</h3>
     <p>The Keep is your team's shared memory: what agents learned, the skills they built, and who is working on what.</p>
-    {([["macOS / Linux", KEEP_INSTALL_COMMANDS.unix], ["Windows", KEEP_INSTALL_COMMANDS.windows]] as const).map(([label, command]) => <div key={label} className="keep-install">
-      <small>{label}</small>
-      <div><code>{command}</code><CopyButton text={command} label={`Copy ${label} install command`} /></div>
-    </div>)}
+    <div className="keep-install">
+      <small>Run this in {isWindowsPlatform() ? "PowerShell" : "a terminal"}</small>
+      <div><code>{command}</code><CopyButton text={command} label="Copy install command" /></div>
+    </div>
     <button type="button" className="primary-action" onClick={onRetry}>I've installed it — retry</button>
   </div>;
 }
