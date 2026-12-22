@@ -2122,7 +2122,7 @@ services:
     volumes:
       - neo4j_data:/data
     healthcheck:
-      test: ["CMD", "cypher-shell", "-u", "neo4j", "-p", "${NEO4J_PASSWORD:-firekeepcortex}", "RETURN 1"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "--tries=1", "--timeout=4", "http://localhost:7474"]
       interval: 10s
       timeout: 5s
       retries: 5

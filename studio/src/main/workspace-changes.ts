@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, realpath, rm } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 import {
   EMPTY_CHANGES,
@@ -165,8 +165,11 @@ export class WorkspaceChangesService {
     if (top.missing) return "no-git";
     const root = top.stdout.trim();
     if (top.code !== 0 || !root) return "not-a-repo";
-    const inside = relative(resolve(root), resolve(workspace)).replace(/\\/g, "/");
-    // A symlinked or differently-cased workspace can fail to relate to the root; then show the whole repository.
+    // git prints the root with symlinks resolved, so resolve both sides the same way: on macOS a
+    // workspace under /tmp or /var otherwise never relates to its root and the scope is lost.
+    const [realRoot, realWorkspace] = await Promise.all([realpath(root), realpath(workspace)].map((path) => path.catch(() => null)));
+    const inside = relative(realRoot ?? resolve(root), realWorkspace ?? resolve(workspace)).replace(/\\/g, "/");
+    // A workspace that still does not relate to the root (differently cased, say): show the whole repository.
     const scope = inside === "" || inside.startsWith("..") || isAbsolute(inside) ? "." : inside;
     return { root: resolve(root), scope };
   }

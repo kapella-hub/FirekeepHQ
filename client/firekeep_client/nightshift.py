@@ -179,15 +179,19 @@ def _ollama_native_root(base: str, get_json: Callable[..., Any]) -> str | None:
     the shipped default model is a qwen3, Night Shift is broken-by-default on Ollama
     without this.
 
-    Detection is a probe of the Ollama-only `/api/version`: LM Studio 404s it and so
-    stays on `/v1`, where its own reasoning handling applies.
+    Detection is a probe of the Ollama-only `/api/version`, and the BODY decides, not
+    the status: LM Studio answers an endpoint it does not have with HTTP 200 and
+    `{"error": "Unexpected endpoint or method. ..."}`. Trusting the 200 sent every
+    LM Studio shift to an `/api/chat` that does not exist (2026-11-02 to 2026-12-22).
+    Only a string `version` means Ollama; anything else stays on `/v1`.
     """
     root = base[:-len("/v1")].rstrip("/") if base.rstrip("/").endswith("/v1") else base.rstrip("/")
     try:
-        get_json(f"{root}/api/version", headers={}, timeout=5.0)
-    except Exception:  # noqa: BLE001 — not Ollama (LM Studio 404s) or unreachable
+        resp = get_json(f"{root}/api/version", headers={}, timeout=5.0)
+    except Exception:  # noqa: BLE001 — not Ollama, or unreachable
         return None
-    return root
+    version = resp.get("version") if isinstance(resp, dict) else None
+    return root if isinstance(version, str) and version else None
 
 
 def _model_available(model: str, models: list[str]) -> bool:
@@ -291,6 +295,13 @@ def _content_of(resp: Any) -> str:
         msg = resp.get("message")
         if isinstance(msg, dict) and isinstance(msg.get("content"), str):
             return msg["content"]
+        # Some servers report failure in a 200 body. Say what they said: without it
+        # the relay task and hooks.log carry only the symptom.
+        err = resp.get("error")
+        if isinstance(err, dict):
+            err = err.get("message") or err
+        if err:
+            raise ValueError(f"LLM server returned an error: {str(err)[:200]}")
     raise ValueError("no assistant content in LLM response")
 
 

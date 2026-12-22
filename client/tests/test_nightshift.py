@@ -579,8 +579,42 @@ def test_ollama_backend_uses_native_chat_with_thinking_disabled(cfg_env, monkeyp
     assert rec.named("memory_learn")
 
 
+# What LM Studio really sends for an endpoint it lacks: HTTP 200 and this body.
+_LMSTUDIO_UNKNOWN = {"error": "Unexpected endpoint or method. (GET /api/version)"}
+
+
+@pytest.mark.parametrize("probe", [_LMSTUDIO_UNKNOWN, {}, [], None, {"version": None}])
+def test_a_200_without_a_version_is_not_ollama(probe):
+    assert nightshift._ollama_native_root(
+        "http://127.0.0.1:1234/v1", lambda url, **kw: probe) is None
+
+
+def test_lm_studio_answering_200_to_everything_still_distills(cfg_env, monkeypatch):
+    monkeypatch.setenv("FIREKEEP_NIGHTSHIFT_LLM_BASE", "http://127.0.0.1:1234/v1")
+    rec = _Recorder({"relay_task_list": {"tasks": [_task()], "count": 1}})
+
+    def get_json(url, **kw):
+        if url.endswith("/api/version"):
+            return _LMSTUDIO_UNKNOWN
+        return {"data": [{"id": "m"}]}
+
+    def post_json(url, body, *, headers, timeout=None, verify=True):
+        if url.endswith("/api/chat"):
+            return {"error": "Unexpected endpoint or method. (POST /api/chat)"}
+        return {"choices": [{"message": {"content": json.dumps(_SYNTH)}}]}
+
+    out = nightshift.run(call_tool=rec, post_json=post_json, get_json=get_json)
+    assert (out["distilled"], out["failed"]) == (1, 0)
+
+
+@pytest.mark.parametrize("error", ["model crashed", {"message": "model crashed"}])
+def test_an_error_body_is_reported_not_swallowed(error):
+    with pytest.raises(ValueError, match="model crashed"):
+        nightshift._content_of({"error": error})
+
+
 def test_non_ollama_backend_stays_on_openai_v1(cfg_env, monkeypatch):
-    """LM Studio 404s /api/version, so it keeps the OpenAI /v1 path unchanged — no
+    """A backend that 404s /api/version keeps the OpenAI /v1 path unchanged — no
     native think:false, a field it would not accept."""
     monkeypatch.setenv("FIREKEEP_NIGHTSHIFT_LLM_BASE", "http://127.0.0.1:1234/v1")
     rec = _Recorder({"relay_task_list": {"tasks": [_task()], "count": 1}})
