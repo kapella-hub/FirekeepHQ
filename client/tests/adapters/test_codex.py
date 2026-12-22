@@ -146,3 +146,65 @@ def test_codex_forwards_the_studio_session_report_variable(fake_home, tmp_path):
     for name, block in parsed["mcp_servers"].items():
         if name.startswith("firekeep"):
             assert block["env_vars"] == ["FIREKEEP_SESSION_REPORT_FILE"], name
+
+
+_APP_TABLES = """[mcp_servers.node_repl]
+args = []
+command = "/Applications/ChatGPT.app/node_repl"
+
+[mcp_servers.node_repl.env]
+NODE_PATH = "/x"
+"""
+
+
+def _with_tables_inside_block(cfg, tables):
+    from firekeep_client.adapters.codex import CODEX_END
+    text = cfg.read_text()
+    assert CODEX_END in text
+    cfg.write_text(text.replace(CODEX_END, f"\n{tables}{CODEX_END}"))
+
+
+def test_another_apps_tables_inside_our_block_survive(fake_home, tmp_path):
+    """The ChatGPT app inserts its tables before our end marker; a re-render on
+    2026-12-22 deleted them."""
+    from firekeep_client.adapters.codex import mcp_block_is_current
+    adapter, vbin = get_adapter("codex"), tmp_path / "vbin"
+    cfg = fake_home / ".codex" / "config.toml"
+    adapter.render(venv_bin=vbin)
+    _with_tables_inside_block(cfg, _APP_TABLES)
+    assert mcp_block_is_current(cfg.read_text(), vbin)
+    want = tomllib.loads(cfg.read_text())
+
+    adapter.render(venv_bin=vbin)
+    once = cfg.read_text()
+    assert tomllib.loads(once) == want
+    adapter.render(venv_bin=vbin)
+    assert cfg.read_text() == once
+
+    _with_tables_inside_block(cfg, "[mcp_servers.other]\ncommand = 'o'\n")
+    adapter.unrender()
+    left = tomllib.loads(cfg.read_text())["mcp_servers"]
+    assert set(left) == {"node_repl", "other"}
+    assert left["node_repl"] == want["mcp_servers"]["node_repl"]
+
+
+def test_tool_approvals_survive_render_but_not_unrender(fake_home, tmp_path):
+    adapter, vbin = get_adapter("codex"), tmp_path / "vbin"
+    cfg = fake_home / ".codex" / "config.toml"
+    adapter.render(venv_bin=vbin)
+    _with_tables_inside_block(
+        cfg, "[mcp_servers.firekeep.tools.memory_recall]\napproval_mode = 'approve'\n")
+    adapter.render(venv_bin=vbin)
+    gateway = tomllib.loads(cfg.read_text())["mcp_servers"]["firekeep"]
+    assert gateway["tools"]["memory_recall"]["approval_mode"] == "approve"
+
+
+def test_legacy_server_tables_in_the_block_are_still_replaced(fake_home, tmp_path):
+    adapter, vbin = get_adapter("codex"), tmp_path / "vbin"
+    cfg = fake_home / ".codex" / "config.toml"
+    adapter.render(venv_bin=vbin)
+    _with_tables_inside_block(cfg, "[mcp_servers.firekeep-cortex]\ncommand = 'old'\n")
+    assert not __import__("firekeep_client.adapters.codex", fromlist=["x"]).mcp_block_is_current(
+        cfg.read_text(), vbin)
+    adapter.render(venv_bin=vbin)
+    assert set(tomllib.loads(cfg.read_text())["mcp_servers"]) == {"firekeep"}

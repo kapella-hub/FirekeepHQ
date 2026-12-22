@@ -4,6 +4,11 @@ TOML has no stdlib writer, so the firekeep MCP servers are managed as a marker-d
 TEXT block. Foreign [mcp_servers.*] sections outside the markers are never parsed or
 rewritten, so they survive render/unrender untouched (non-clobbering).
 
+Foreign sections INSIDE the markers survive too, moved to just after the block. The
+ChatGPT/Codex app rewrites config.toml itself and inserts its own tables next to
+ours, before our end marker (seen 2026-12-22: `mcp_servers.node_repl`), so "between
+the markers" does not mean "written by Firekeep".
+
 Codex has NO HOOK SURFACE — no session_start, no pre_tool, nothing. Every other
 runtime gets the cognitive protocol two ways (the rendered instruction block AND
 the hook-delivered briefing); Codex can only get it the first way. Until 2026-07-29
@@ -17,11 +22,13 @@ memory at 100% confidence.
 """
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
 from firekeep_client.adapters.base import (
     FIREKEEP_INSTRUCTIONS,
+    LEGACY_MCP_KEYS,
     Adapter,
     shim_servers,
     strip_block,
@@ -53,14 +60,56 @@ def _toml_block(venv_bin: Path) -> str:
     return "\n".join(lines).rstrip()
 
 
-def mcp_block_is_current(text: str, venv_bin: Path) -> bool:
-    """Whether `text` contains the exact Codex block this adapter would render."""
+_HEADER = re.compile(r"^[ \t]*\[\[?[ \t]*([^\]\n]+?)[ \t]*\]\]?[ \t]*(?:#.*)?$", re.MULTILINE)
+
+
+def _split_block(text: str) -> tuple[str, str, str] | None:
+    """(own server tables, own SUBtables, foreign tables) found between the markers,
+    or None when there is no complete block.
+
+    A subtable of ours (`[mcp_servers.firekeep.tools.x]`) is written by Codex to hold
+    the user's per-tool approvals: kept on render, dropped on unrender, where it would
+    otherwise define a server with no command.
+    """
     start = text.find(CODEX_START)
     end = text.find(CODEX_END, start + len(CODEX_START))
     if start == -1 or end == -1:
-        return False
-    managed = text[start + len(CODEX_START):end].strip()
-    return managed == _toml_block(venv_bin)
+        return None
+    body = text[start + len(CODEX_START):end]
+    ours = {"firekeep", *LEGACY_MCP_KEYS}
+    heads = list(_HEADER.finditer(body))
+    own = [body[:heads[0].start()] if heads else body]
+    sub: list[str] = []
+    foreign: list[str] = []
+    for i, head in enumerate(heads):
+        stop = heads[i + 1].start() if i + 1 < len(heads) else len(body)
+        parts = [p.strip().strip("\"'") for p in head.group(1).split(".")]
+        if len(parts) < 2 or parts[0] != "mcp_servers" or parts[1] not in ours:
+            bucket = foreign
+        elif len(parts) == 2:
+            bucket = own
+        elif parts[1] == "firekeep" and parts[2] == "tools":
+            bucket = sub
+        else:
+            bucket = own
+        bucket.append(body[head.start():stop])
+    return "".join(own).strip(), "".join(sub).strip(), "".join(foreign).strip()
+
+
+def _move_out(text: str, *kept: str) -> str:
+    """Re-seat `kept` tables just after the end marker, leaving the block itself."""
+    rescued = "\n\n".join(k for k in kept if k)
+    if not rescued:
+        return text
+    at = text.find(CODEX_END, text.find(CODEX_START)) + len(CODEX_END)
+    return f"{text[:at]}\n\n{rescued}\n{text[at:]}"
+
+
+def mcp_block_is_current(text: str, venv_bin: Path) -> bool:
+    """Whether the block's OWN tables are exactly what this adapter would render.
+    Another app's table between the markers does not make our gateway stale."""
+    split = _split_block(text)
+    return split is not None and split[0] == _toml_block(venv_bin)
 
 
 class CodexAdapter(Adapter):
@@ -107,6 +156,9 @@ class CodexAdapter(Adapter):
     def render(self, *, venv_bin: Path) -> None:
         path = self._path()
         text = path.read_text(encoding="utf-8") if path.exists() else ""
+        split = _split_block(text)
+        if split:
+            text = _move_out(text, split[1], split[2])
         updated = upsert_block(text, _toml_block(venv_bin), CODEX_START, CODEX_END)
         write_text_if_changed(path, updated)
         self._render_instructions()
@@ -116,5 +168,9 @@ class CodexAdapter(Adapter):
         path = self._path()
         if not path.exists():
             return
-        stripped = strip_block(path.read_text(encoding="utf-8"), CODEX_START, CODEX_END)
+        text = path.read_text(encoding="utf-8")
+        split = _split_block(text)
+        if split:
+            text = _move_out(text, split[2])
+        stripped = strip_block(text, CODEX_START, CODEX_END)
         write_text_if_changed(path, stripped)
