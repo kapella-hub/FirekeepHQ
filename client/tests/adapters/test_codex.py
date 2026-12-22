@@ -159,9 +159,9 @@ NODE_PATH = "/x"
 
 def _with_tables_inside_block(cfg, tables):
     from firekeep_client.adapters.codex import CODEX_END
-    text = cfg.read_text()
+    text = cfg.read_text(encoding="utf-8")
     assert CODEX_END in text
-    cfg.write_text(text.replace(CODEX_END, f"\n{tables}{CODEX_END}"))
+    cfg.write_text(text.replace(CODEX_END, f"\n{tables}{CODEX_END}"), encoding="utf-8")
 
 
 def test_another_apps_tables_inside_our_block_survive(fake_home, tmp_path):
@@ -172,18 +172,18 @@ def test_another_apps_tables_inside_our_block_survive(fake_home, tmp_path):
     cfg = fake_home / ".codex" / "config.toml"
     adapter.render(venv_bin=vbin)
     _with_tables_inside_block(cfg, _APP_TABLES)
-    assert mcp_block_is_current(cfg.read_text(), vbin)
-    want = tomllib.loads(cfg.read_text())
+    assert mcp_block_is_current(cfg.read_text(encoding="utf-8"), vbin)
+    want = tomllib.loads(cfg.read_text(encoding="utf-8"))
 
     adapter.render(venv_bin=vbin)
-    once = cfg.read_text()
+    once = cfg.read_text(encoding="utf-8")
     assert tomllib.loads(once) == want
     adapter.render(venv_bin=vbin)
-    assert cfg.read_text() == once
+    assert cfg.read_text(encoding="utf-8") == once
 
     _with_tables_inside_block(cfg, "[mcp_servers.other]\ncommand = 'o'\n")
     adapter.unrender()
-    left = tomllib.loads(cfg.read_text())["mcp_servers"]
+    left = tomllib.loads(cfg.read_text(encoding="utf-8"))["mcp_servers"]
     assert set(left) == {"node_repl", "other"}
     assert left["node_repl"] == want["mcp_servers"]["node_repl"]
 
@@ -195,7 +195,7 @@ def test_tool_approvals_survive_render_but_not_unrender(fake_home, tmp_path):
     _with_tables_inside_block(
         cfg, "[mcp_servers.firekeep.tools.memory_recall]\napproval_mode = 'approve'\n")
     adapter.render(venv_bin=vbin)
-    gateway = tomllib.loads(cfg.read_text())["mcp_servers"]["firekeep"]
+    gateway = tomllib.loads(cfg.read_text(encoding="utf-8"))["mcp_servers"]["firekeep"]
     assert gateway["tools"]["memory_recall"]["approval_mode"] == "approve"
 
 
@@ -205,6 +205,6 @@ def test_legacy_server_tables_in_the_block_are_still_replaced(fake_home, tmp_pat
     adapter.render(venv_bin=vbin)
     _with_tables_inside_block(cfg, "[mcp_servers.firekeep-cortex]\ncommand = 'old'\n")
     assert not __import__("firekeep_client.adapters.codex", fromlist=["x"]).mcp_block_is_current(
-        cfg.read_text(), vbin)
+        cfg.read_text(encoding="utf-8"), vbin)
     adapter.render(venv_bin=vbin)
-    assert set(tomllib.loads(cfg.read_text())["mcp_servers"]) == {"firekeep"}
+    assert set(tomllib.loads(cfg.read_text(encoding="utf-8"))["mcp_servers"]) == {"firekeep"}

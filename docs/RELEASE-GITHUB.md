@@ -190,6 +190,26 @@ To run it by hand on macOS/Linux:
 cd client && python -m pytest tests/test_e2e_bootstrap.py -m e2e -q
 ```
 
+- **server v1.8.2** — Recall stalls caused by a healthcheck.
+  - **Neo4j's healthcheck no longer starts a JVM.** `cypher-shell` ran every 10
+    seconds, took 4.4-5.1s on a live 4-core host and overlapped about 40% of the
+    time, taking CPU from the embedding model every recall waits on. Embeds that
+    overlapped it peaked at 4.1s, against 1.8s otherwise. The check is now an HTTP
+    request to port 7474. Updating **recreates the Neo4j container**; the image and
+    the store are unchanged.
+  No schema migration; amd64 + arm64.
+- **1.10.2** — Night Shift on LM Studio, and configuration that was being lost.
+  - **Night Shift with LM Studio.** LM Studio answers an endpoint it does not have
+    with HTTP 200 and an error body, so it was taken for Ollama and every job
+    failed with "no assistant content". Detection now reads the version from the
+    body, and a server's own error text is reported.
+  - **Codex config.** The ChatGPT app writes its own `mcp_servers` tables inside
+    Firekeep's block in `~/.codex/config.toml`, and each re-render deleted them.
+    They are kept now, as are per-tool approvals.
+  - **Hands** can be enabled on a bootstrap install (its venv has no pip), survives
+    `firekeep update`, and reports a failed app switch or launch as a failure. The
+    last part ships in **firekeep-hands 0.1.1**.
+  Needs `1.10.2` in the site's `allowed-versions.txt`.
 - **server v1.8.1** — Fixes from a review of a live Keep.
   - **Leases for long or unusual paths.** A lease `resource_id` longer than 200
     characters, or holding a character outside the key charset (`@`, `(`, a
