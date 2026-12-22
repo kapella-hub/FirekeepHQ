@@ -1,4 +1,4 @@
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -6,7 +6,8 @@ import type { MissionCheck } from "../src/core/mission.js";
 import { ProcessMissionCheckRunner } from "../src/main/mission-check-runner.js";
 
 async function script(source: string): Promise<{ readonly cwd: string; readonly command: string }> {
-  const cwd = await mkdtemp(join(tmpdir(), "firekeep-studio-check-"));
+  // Resolved, because process.cwd() in the child is: macOS's tmpdir is a symlink.
+  const cwd = await realpath(await mkdtemp(join(tmpdir(), "firekeep-studio-check-")));
   const path = join(cwd, "check.cjs");
   await writeFile(path, source, "utf8");
   return { cwd, command: `${quote(process.execPath)} ${quote(path)}` };
