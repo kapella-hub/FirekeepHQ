@@ -15,6 +15,7 @@ personal mode, and runtime configuration.
   back to the usual install folders). Started from a terminal, it uses that terminal's `PATH`.
 - **Connect** is offered only for an installed agent; one that is not installed says so. If a
   sign-in cannot start, the dialog gives the reason. OpenCode's sign-in opens in Terminal on macOS.
+- **Security updates.** Mermaid's KaTeX and es-toolkit dependencies are held at patched versions.
 
 ## 0.6.2 — First published 0.6
 

@@ -443,7 +443,7 @@ Docdex (firekeep-docdex)
     Licence: MIT
 * PyJWT 2.13.0 — https://github.com/jpadilla/pyjwt
     Licence: MIT
-* pypdf 6.16.1 — https://github.com/py-pdf/pypdf
+* pypdf 7.4.2 — https://github.com/py-pdf/pypdf
     Licence: BSD-3-Clause
 * python-docx 1.2.0 — https://github.com/python-openxml/python-docx
     Licence: License :: OSI Approved :: MIT License
@@ -16384,7 +16384,7 @@ Originally written and maintained by `Jeff Lindsay <https://github.com/progrium>
 
 A full list of contributors can be found on GitHub’s `overview <https://github.com/jpadilla/pyjwt/graphs/contributors>`_.
 
---- pypdf 6.16.1 ---
+--- pypdf 7.4.2 ---
 
 Copyright (c) 2006-2008, Mathieu Fenniak
 Some contributions copyright (c) 2007, Ashish Kulkarni <kulkarni.ashish@gmail.com>
