@@ -190,6 +190,11 @@ To run it by hand on macOS/Linux:
 cd client && python -m pytest tests/test_e2e_bootstrap.py -m e2e -q
 ```
 
+- **1.10.3** — Security update for the documents dex.
+  - **docdex 0.2.2** requires `pypdf>=7.2,<8`. Earlier versions let a crafted PDF in a
+    registered folder use excessive memory (GHSA-vxwm-8m4v-3m2w). Text extraction is
+    unchanged.
+  No other client change. Needs `1.10.3` in the site's `allowed-versions.txt`.
 - **server v1.8.2** — Recall stalls caused by a healthcheck.
   - **Neo4j's healthcheck no longer starts a JVM.** `cypher-shell` ran every 10
     seconds, took 4.4-5.1s on a live 4-core host and overlapped about 40% of the
