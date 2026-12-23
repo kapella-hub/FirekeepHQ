@@ -8,9 +8,13 @@ bridges Pi's event surface to the same seven hook cores claude/kiro/opencode use
 (`{venv}/python -I -m firekeep_client.hooks <core> --runtime pi`).
 
 Three rendered surfaces (Pi follows `~/.pi/agent` for global config):
-  1. `settings.json` `packages` — the `firekeep-pi` npm package. Pi resolves and
-     installs packages named here into `~/.pi/agent/npm/`. Only firekeep-owned
-     entries are added or removed; foreign packages and every other key survive.
+  1. `settings.json` `packages` — the `firekeep-pi` npm package, written as
+     `npm:firekeep-pi`. Pi installs a missing `npm:` entry into `~/.pi/agent/npm/`
+     the next time it starts. The scheme is not optional: Pi reads an entry
+     without one as a folder beside `settings.json`, finds none, and says nothing.
+     Clients up to 1.11.0 wrote the bare name, so render replaces it. Only
+     firekeep-owned entries are added or removed; foreign packages and every other
+     key survive.
   2. `~/.firekeep/pi-extension.json` — names the kit's venv interpreter, because
      the extension ships from npm and cannot know where this machine's
      `firekeep_client` lives. The extension falls back to `python3`/`python` on
@@ -57,8 +61,13 @@ from firekeep_client.adapters.base import (
     write_text_if_changed,
 )
 
-#: The npm package that carries the bridge. Sources live at `client/pi/`.
-PACKAGE = "firekeep-pi"
+#: Pi's source string for the npm package that carries the bridge. Sources live
+#: at `client/pi/`.
+PACKAGE = "npm:firekeep-pi"
+
+#: What clients up to 1.11.0 wrote instead. Pi resolves it to a folder that does
+#: not exist, so it never loaded anything.
+_BARE_PACKAGE = "firekeep-pi"
 
 #: Sidecar naming the interpreter that owns `firekeep_client`. Read by the
 #: extension; adapter-owned, so unrender deletes it outright.
@@ -68,14 +77,29 @@ SIDECAR_NAME = "pi-extension.json"
 def _config_dir() -> Path:
     """Pi's global config directory.
 
-    `PI_CODING_AGENT_CONFIG_DIR` is honoured first so a test (or a user with a
-    relocated config) is not forced through the real home directory — the same
-    escape hatch `resolver._config_path` gives `~/.firekeep/config`.
+    `PI_CODING_AGENT_DIR` is Pi's own variable for a relocated config, `~`
+    included, so the files land where Pi reads them. It is also what keeps a test
+    out of the real home directory, as `resolver._config_path` does for
+    `~/.firekeep/config`.
     """
-    override = os.environ.get("PI_CODING_AGENT_CONFIG_DIR")
+    override = os.environ.get("PI_CODING_AGENT_DIR")
     if override:
-        return Path(override)
+        return Path(override).expanduser()
     return Path.home() / ".pi" / "agent"
+
+
+def _source(entry: object) -> object:
+    """The source of a `packages` entry: Pi writes a string, or an object with a
+    `source` once the user filters what the package may load."""
+    return entry.get("source") if isinstance(entry, dict) else entry
+
+
+def _names_the_bridge(entry: object) -> bool:
+    """Whether Pi will load the bridge from this entry, at any version."""
+    source = _source(entry)
+    return isinstance(source, str) and (
+        source == PACKAGE or source.startswith(f"{PACKAGE}@")
+    )
 
 
 def _sidecar_path() -> Path:
@@ -117,9 +141,12 @@ class PiAdapter(Adapter):
         packages = config.setdefault("packages", [])
         if isinstance(packages, list):
             # Idempotent and non-clobbering: a re-render must not append a second
-            # copy, and a user's own packages are never reordered or dropped.
-            if PACKAGE not in packages:
+            # copy, a user's own packages are never reordered or dropped, and a
+            # version or filter the user put on ours stands.
+            packages = [p for p in packages if _source(p) != _BARE_PACKAGE]
+            if not any(_names_the_bridge(p) for p in packages):
                 packages.append(PACKAGE)
+            config["packages"] = packages
             write_json(self._config_path(), config)
 
         # The sidecar and the instruction block are INDEPENDENT firekeep-owned
@@ -170,9 +197,11 @@ class PiAdapter(Adapter):
     def unrender(self) -> None:
         config = read_json(self._config_path())
         packages = config.get("packages")
-        if isinstance(packages, list) and PACKAGE in packages:
-            config["packages"] = [p for p in packages if p != PACKAGE]
-            write_json(self._config_path(), config)
+        if isinstance(packages, list):
+            kept = [p for p in packages if _source(p) not in (PACKAGE, _BARE_PACKAGE)]
+            if kept != packages:
+                config["packages"] = kept
+                write_json(self._config_path(), config)
 
         try:
             _sidecar_path().unlink(missing_ok=True)

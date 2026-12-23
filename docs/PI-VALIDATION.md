@@ -117,9 +117,23 @@ was then installed into a clean directory and driven:
 - `pi.extensions` resolves to `./src/index.ts`
 - Pi loaded it and fired `session_start` and `session_end`, both carrying
   `--runtime pi`
-- `pi list` resolves the `packages: ["firekeep-pi"]` entry that
-  `firekeep install --runtime pi` writes, closing the loop from adapter to
-  registry to running extension
+
+**Correction (2026-12-23).** This section used to say that `pi list` resolves the
+`packages: ["firekeep-pi"]` entry `firekeep install --runtime pi` wrote. It does
+not: `pi list` prints an entry whether or not anything loads from it, and Pi reads
+one without a scheme as a folder beside `settings.json`. A Pi set up that way
+never loaded the extension. Client 1.11.1 writes `npm:firekeep-pi`.
+
+Checked by starting Pi with `FIREKEEP_PYTHON` pointing at a script that records
+its arguments, `firekeep-pi@0.1.2` coming from npm:
+
+| Entry in `packages` | Pi 0.84.4 | Pi 1.11.0 |
+|---|---|---|
+| `firekeep-pi` | no hook called | no hook called |
+| `npm:firekeep-pi` | `session_start`, `session_end` | `session_start`, `session_end` |
+| `npm:firekeep-pi`, npm unreachable, not yet installed | Pi exits with npm's error | Pi starts without the extension |
+
+Pi downloads the package once, the next time it starts, so that start needs npm.
 
 ## Empirical surprises worth recording
 
