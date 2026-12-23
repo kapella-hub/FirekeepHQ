@@ -129,7 +129,6 @@ def maybe_spawn(cfg, stamp: str) -> bool:
         except FileExistsError:
             return True
         kwargs = background.popen_kwargs()
-        # No cwd: the shift talks to the Keep and a local model, never the workspace.
         argv = [str(exe), "night-shift", "--max", str(DEFAULT_MAX_TASKS)]
         try:
             subprocess.Popen(argv, **kwargs)  # noqa: S603 — fixed argv, not shell-interpolated

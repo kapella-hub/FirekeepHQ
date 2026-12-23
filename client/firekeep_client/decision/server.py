@@ -582,7 +582,7 @@ def _open_browser_outside_job(url: str) -> bool:
         # os_name pinned: only reached on win32, and a Linux test run of this
         # branch must exercise the Windows recipe, not the POSIX one.
         kwargs = background.popen_kwargs(os_name="nt")  # hidden console, no inherited streams
-        proc = jobobject.popen_outside_job([sys.executable, "-c", _STARTFILE, url], **kwargs)
+        proc = jobobject.popen_outside_job([sys.executable, *background.PYTHON_FLAGS, "-c", _STARTFILE, url], **kwargs)
         rc = proc.wait(timeout=10)
         if rc == 0:
             return True

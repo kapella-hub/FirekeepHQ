@@ -5,7 +5,7 @@ its docs list MCP alongside sub-agents and permission popups as "extension or
 package; not built-in" — so unlike every other adapter here there is no `mcp`
 key to merge servers into. The integration is the `firekeep-pi` EXTENSION, which
 bridges Pi's event surface to the same seven hook cores claude/kiro/opencode use
-(`{venv}/python -m firekeep_client.hooks <core> --runtime pi`).
+(`{venv}/python -I -m firekeep_client.hooks <core> --runtime pi`).
 
 Three rendered surfaces (Pi follows `~/.pi/agent` for global config):
   1. `settings.json` `packages` — the `firekeep-pi` npm package. Pi resolves and

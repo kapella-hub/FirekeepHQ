@@ -465,10 +465,9 @@ def _start() -> None:
     environment = childenv.child_environment("out")
     environment["FIREKEEP_CONFIG"] = str(resolver._config_path())
     # Outside the gateway's job: on Windows it would otherwise end with the first agent that closes.
-    # Not in the folder the agent has open: `python -m` looks for modules there first, so a project with a
-    # file named secrets.py would have it run here, next to this device's key.
-    jobobject.popen_outside_job([sys.executable, "-m", "firekeep_client.cli", "out", "serve"], env=environment,
-                                cwd=str(resolver._config_path().parent), **background.popen_kwargs())
+    # Isolated and in Firekeep's own folder (background.py says why): this process holds the device's key.
+    jobobject.popen_outside_job([sys.executable, *background.PYTHON_FLAGS, "-m", "firekeep_client.cli", "out", "serve"],
+                                env=environment, **background.popen_kwargs())
 
 
 def ensure(wait: float = 8.0) -> str:

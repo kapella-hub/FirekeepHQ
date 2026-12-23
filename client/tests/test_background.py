@@ -61,13 +61,14 @@ def test_defaults_to_the_running_platform():
 
 
 def test_each_call_returns_a_fresh_dict():
-    """Callers add per-site keys (cwd, env); a shared dict would leak them between
+    """Callers add per-site keys (env); a shared dict would leak them between
     workers."""
     a = background.popen_kwargs(os_name="nt")
     b = background.popen_kwargs(os_name="nt")
     assert a is not b
+    a["env"] = {}
     a["cwd"] = "x"
-    assert "cwd" not in b
+    assert "env" not in b and b["cwd"] == background.own_folder()
 
 
 def test_constants_match_the_stdlib_on_windows():

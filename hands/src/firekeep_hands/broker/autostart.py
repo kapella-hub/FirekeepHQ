@@ -70,7 +70,7 @@ def launch_agent_path() -> Path:
 def broker_launch_argv(script_path: str) -> list[str]:
     """How the broker is started on Windows, at logon and by `install()`.
 
-    `pythonw.exe -m firekeep_hands.broker run` rather than the console
+    `pythonw.exe -I -m firekeep_hands.broker run` rather than the console
     script: `pythonw` is the windowless interpreter beside `python.exe` in
     the same venv, so a logon does not flash a console window at the human,
     and `-m` needs no second executable on disk to stay in step with it."""
@@ -87,7 +87,7 @@ def broker_launch_argv(script_path: str) -> list[str]:
         # broker that silently never starts. (A path with neither on disk —
         # the pure-function tests — keeps the intended pythonw spelling.)
         pythonw = console
-    return [str(pythonw), "-m", "firekeep_hands.broker", "run"]
+    return [str(pythonw), "-I", "-m", "firekeep_hands.broker", "run"]
 
 
 def run_value_for(script_path: str) -> str:

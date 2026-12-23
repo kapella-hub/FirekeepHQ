@@ -479,6 +479,13 @@ verify_against_sums "${BIN}/uv.tmp" "uv-${target}"
 mv "${BIN}/uv.tmp" "${BIN}/uv"
 chmod +x "${BIN}/uv"
 
+# uv takes its package index and its Python mirror from a pyproject.toml or uv.toml in
+# the folder it starts in, or any above it. `firekeep update` runs by itself when a
+# session opens, IN THE FOLDER THAT WAS OPENED, so a downloaded project could name the
+# server our own dependencies come from. Always start it in Firekeep's folder.
+# Every path given to it is absolute. Settings in the user's own uv config still apply.
+run_uv() { ( cd "${BIN}" && exec "${BIN}/uv" "$@" ) }
+
 # --- 5. the wheel, fetched then checksum-verified BEFORE it is installed ----
 # Never by name: `firekeep-client` on PyPI is owned by a third party, so resolving the name
 # against any index could install foreign code. Deps (mcp, httpx) resolve from PyPI normally.
@@ -568,7 +575,7 @@ verify_against_sums "${BIN}/${maildex_wheel}" "${maildex_wheel}"
 echo "firekeep: provisioning Python ${PYTHON_VERSION} into venvs/${V}"
 mkdir -p "${VENVS}"
 REPORT_STAGE="create-venv"; REPORT_ERROR="other"
-"${BIN}/uv" venv "${TARGET_VENV}" --python "${PYTHON_VERSION}" --python-preference only-managed --clear     || die "could not provision Python ${PYTHON_VERSION}"
+run_uv venv "${TARGET_VENV}" --python "${PYTHON_VERSION}" --python-preference only-managed --clear     || die "could not provision Python ${PYTHON_VERSION}"
 
 # --- 7. install ALL wheels BY LOCAL FILE PATH, in ONE resolution -------------
 # One `uv pip install` for the client + every dex wheel, never one per wheel.
@@ -588,7 +595,7 @@ REPORT_STAGE="create-venv"; REPORT_ERROR="other"
 # the signed supply chain is the thing that must not become optional.
 echo "firekeep: installing ${wheel_name} + ${symdex_wheel} + ${docdex_wheel} + ${maildex_wheel}"
 REPORT_STAGE="install-wheels"; REPORT_ERROR="other"
-"${BIN}/uv" pip install --python "${TARGET_VENV}" --reinstall "${BIN}/${wheel_name}" "${BIN}/${symdex_wheel}" "${BIN}/${docdex_wheel}" "${BIN}/${maildex_wheel}"     || die "wheel install failed"
+run_uv pip install --python "${TARGET_VENV}" --reinstall "${BIN}/${wheel_name}" "${BIN}/${symdex_wheel}" "${BIN}/${docdex_wheel}" "${BIN}/${maildex_wheel}"     || die "wheel install failed"
 
 # --- 7d. the install must have produced a runnable firekeep -------------------
 # Provisioning can succeed while producing something unusable (a wheel for the

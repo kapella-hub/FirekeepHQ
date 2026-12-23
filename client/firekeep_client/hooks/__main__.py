@@ -38,7 +38,7 @@ import json
 import os
 import sys
 
-from firekeep_client import hooklog, resolver
+from firekeep_client import background, hooklog, resolver
 from firekeep_client.stdio import force_utf8_stdio, pin_import_paths
 from firekeep_client.hooks import (
     post_tool,
@@ -247,6 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     # Short-lived, but launched via the `current` alias like every kit process —
     # pinning is symmetric across entry points (see stdio.pin_import_paths).
     pin_import_paths()
+    background.ignore_programs_in_current_folder()
     argv = list(sys.argv[1:] if argv is None else argv)
     core_name = argv[0] if argv else ""
 

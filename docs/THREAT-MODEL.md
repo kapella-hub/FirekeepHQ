@@ -1360,6 +1360,29 @@ Redirects are returned, not followed.
 - **Values agents have already read.** Setting a secret up does not make agents forget it.
   Replace the key at the service.
 
+### 5.22 The folder an agent is opened in (2026-12-23)
+
+Hooks run in the folder the user opened, and so did everything they started. That folder
+can be a project somebody else wrote, and it could reach Firekeep's own processes, which
+hold the device's key, before the user or the agent did anything:
+
+- `python -m` and `python -c` import from the current folder first, so a file there named
+  like a standard module ran on every hook and in every background worker.
+- `uv` takes its package index and its Python mirror from a `pyproject.toml` or `uv.toml`
+  in the folder it starts in. The background update runs when a session opens, so such a
+  file could choose the server the kit's dependencies came from.
+- Windows looks for a program such as `git` in the current folder before `PATH`.
+
+**Now:** every interpreter the kit starts gets `-I` (`background.PYTHON_FLAGS`), which drops
+the current folder, `PYTHONPATH` and user site-packages from the import path. Background
+workers and installs start in `~/.firekeep`, both installers run `uv` from there, and on
+Windows programs are no longer looked up in the current folder. A machine still on an older
+client runs the new installer when it updates, so that update is covered as well. Guarded by
+`client/tests/test_opened_folder.py`, which plants the files and runs the real commands.
+
+**Not covered:** what the agent's own runtime, `git` or the user's build tools do with a
+project's settings. Those are theirs to guard.
+
 ## 6. Threats, ranked
 
 | # | Threat | State |
@@ -1389,6 +1412,7 @@ Redirects are returned, not followed.
 | 22 | Relay leftovers: an unused owner-member service key (`RELAY_INTERNAL_API_KEY`, `session:write`) in every `.env`; Relay's replay events unattributed (a member's own activity hidden from her); replay events kept past `RP_RETENTION_DAYS` | **Fixed 2026-10-05** — the key is no longer minted, wired or read, and `update.sh` revokes an existing `firekeep-relay` credential and removes its `.env` line; Relay stamps every event with the verified caller; cortex-beat trims the stream daily (§5.18). Residual: pre-change Relay events stay owner-only until trimmed |
 | 23 | A tricked agent reads every secret in the vault with its device's ordinary key, and nobody can tell | **Mitigated 2026-12-22** — stand-in keys, a vault password for anything that reveals or loosens, and a record of every use (§5.21). An existing install stays open until its owner closes it in the dashboard. Residuals: SSH and database secrets, mail passwords, agents on the Keep's own host |
 | 24 | The dashboard's login downloads a backup that contains the vault and its key | **Fixed 2026-12-22** once a vault password is set: those files need the vault unlocked (§5.21). Without a password it stands as before |
+| 25 | Opening a project someone else wrote runs its files inside Firekeep's hooks, or points the background update at another package server | **Fixed 2026-12-23** — isolated interpreters, Firekeep's own start folder, no program lookup in the current folder (§5.22) |
 
 Threat 5 deserves emphasis because it is the one the product's own design creates:
 Firekeep exists to make agents act on stored memory. Anything that can write a

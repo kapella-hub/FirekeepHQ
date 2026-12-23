@@ -217,10 +217,8 @@ def maybe_spawn(cfg, folder: Path, stamp: str) -> bool:
         except FileExistsError:
             return True  # already claimed for this (folder, stamp) — in flight
         kwargs = background.popen_kwargs()
-        # cwd is deliberately NOT the target folder: an index run must not hold a
-        # handle on a directory the user may delete or switch branches under.
         argv = [
-            str(exe), "-m", "firekeep_symdex.reindex", str(folder), "--incremental",
+            str(exe), *background.PYTHON_FLAGS, "-m", "firekeep_symdex.reindex", str(folder), "--incremental",
         ]
         try:
             subprocess.Popen(argv, **kwargs)  # noqa: S603 — fixed argv, path not shell-interpolated
@@ -255,7 +253,7 @@ def index_nudge(cfg, payload: dict) -> str:
             return ""
         if not maybe_spawn(cfg, folder, stamp):
             return (f"\n\n[firekeep] symdex index missing for '{folder.name}' — "
-                    f"run: python -m firekeep_symdex.reindex \"{folder}\"")
+                    f"run: python -I -m firekeep_symdex.reindex \"{folder}\"")
         verb = "refreshing" if idx.exists() else "building"
         return (f"\n\n[firekeep] {verb} symdex index for '{folder.name}' in background "
                 f"(available to symdex tools shortly; disable with "

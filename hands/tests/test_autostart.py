@@ -12,7 +12,7 @@ def test_windows_autostart_is_a_per_user_run_value():
     unelevated user, with or without /RU, so every install we expect failed.
     A HKCU Run value needs no elevation."""
     value = autostart.run_value_for(r"C:\v\Scripts\firekeep-hands-broker.exe")
-    assert value == r'"C:\v\Scripts\pythonw.exe" -m firekeep_hands.broker run'
+    assert value == r'"C:\v\Scripts\pythonw.exe" -I -m firekeep_hands.broker run'
     assert autostart.RUN_KEY == r"Software\Microsoft\Windows\CurrentVersion\Run"
     assert autostart.RUN_VALUE_NAME == "FirekeepHandsBroker"
 
@@ -28,7 +28,7 @@ def test_macos_plist_content():
 def test_the_run_value_launches_pythonw_so_logon_flashes_no_console():
     value = autostart.run_value_for(r"C:\v\Scripts\firekeep-hands-broker.exe")
     assert "pythonw.exe" in value and "python.exe\"" not in value
-    assert value.endswith("-m firekeep_hands.broker run")
+    assert value.endswith("-I -m firekeep_hands.broker run")
 
 
 def test_the_run_value_quotes_a_path_with_spaces():
@@ -36,14 +36,14 @@ def test_the_run_value_quotes_a_path_with_spaces():
     venv can sit under a path with one."""
     value = autostart.run_value_for(r"C:\Program Files\v\Scripts\firekeep-hands-broker.exe")
     assert value.startswith('"C:\\Program Files\\v\\Scripts\\pythonw.exe"')
-    assert '" -m firekeep_hands.broker run' in value
+    assert '" -I -m firekeep_hands.broker run' in value
 
 
 def test_the_launch_argv_matches_the_run_value():
     """`install()` starts the broker now with the same command the next logon
     will use; they must not drift."""
     argv = autostart.broker_launch_argv(r"C:\v\Scripts\firekeep-hands-broker.exe")
-    assert argv == [r"C:\v\Scripts\pythonw.exe", "-m", "firekeep_hands.broker", "run"]
+    assert argv == [r"C:\v\Scripts\pythonw.exe", "-I", "-m", "firekeep_hands.broker", "run"]
     value = autostart.run_value_for(r"C:\v\Scripts\firekeep-hands-broker.exe")
     assert value == '"' + argv[0] + '" ' + " ".join(argv[1:])
 
@@ -152,10 +152,10 @@ def test_install_writes_the_run_value_and_starts_the_broker(monkeypatch, isolate
 
     autostart.install()
 
-    assert values["FirekeepHandsBroker"] == r'"C:\v\Scripts\pythonw.exe" -m firekeep_hands.broker run'
+    assert values["FirekeepHandsBroker"] == r'"C:\v\Scripts\pythonw.exe" -I -m firekeep_hands.broker run'
     assert opened[0][:2] == ("HKCU", autostart.RUN_KEY)
     argv, kwargs = spawned[0]
-    assert argv == [r"C:\v\Scripts\pythonw.exe", "-m", "firekeep_hands.broker", "run"]
+    assert argv == [r"C:\v\Scripts\pythonw.exe", "-I", "-m", "firekeep_hands.broker", "run"]
     assert kwargs["creationflags"] == autostart._DETACHED_PROCESS | autostart._CREATE_NEW_PROCESS_GROUP
     assert kwargs["stdout"] == autostart.subprocess.DEVNULL
 

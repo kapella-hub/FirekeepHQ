@@ -8,7 +8,7 @@ Two rendered surfaces (opencode follows XDG — `$XDG_CONFIG_HOME/opencode`, def
      foreign servers and every other top-level key survive.
   2. `plugins/firekeep-hooks.js` — a Bun plugin bridging opencode's hook surface to the
      SAME five hook cores claude/kiro use, via the dispatcher
-     (`{venv}/python -m firekeep_client.hooks <core>`), stdin JSON in, exit codes out.
+     (`{venv}/python -I -m firekeep_client.hooks <core>`), stdin JSON in, exit codes out.
 
 VALIDATED live on opencode 1.14.22 (2026-07-18, docs/OPENCODE-VALIDATION.md —
 mirrors the kiro-validation precedent): the pre-edit gate HARD-BLOCKS (write tool
@@ -80,7 +80,8 @@ function runCore(core, payload, timeoutMs, extra = []) {
     // --runtime opencode: the dispatcher exports it so the hook cores' server
     // calls carry the X-Firekeep-* attribution headers (parity with the
     // hook_command() --runtime flag the other adapters render).
-    return spawnSync(PYTHON, ["-m", "firekeep_client.hooks", core, "--runtime", "opencode", ...extra], {
+    // -I: never import from the opened folder.
+    return spawnSync(PYTHON, ["-I", "-m", "firekeep_client.hooks", core, "--runtime", "opencode", ...extra], {
       input: JSON.stringify(payload || {}),
       timeout: timeoutMs,
       encoding: "utf8",

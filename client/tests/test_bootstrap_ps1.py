@@ -186,7 +186,7 @@ def test_ps1_never_resolves_the_wheel_by_name():
     text = BOOTSTRAP.read_text(encoding="utf-8")
     assert ".whl" in text
     install_line = next(
-        line for line in text.splitlines() if line.strip().startswith("& $Uv pip install")
+        line for line in text.splitlines() if line.strip().startswith("Invoke-Uv pip install")
     )
     assert "$WheelPath" in install_line
     assert "http" not in install_line.lower()

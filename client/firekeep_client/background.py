@@ -34,18 +34,52 @@ Streams: all three to DEVNULL and `close_fds=True`. A worker that inherited the
     hook's stdout would write into the runtime's hook protocol, and one that kept the
     hook's stdin could hold that pipe open past the hook's exit.
 
-Callers add per-site keys on top of the returned dict — and never a `cwd` inside a
-workspace the user may delete or switch branches under (each site says why).
+Folder: Firekeep's own (`own_folder()`), never the session's. A hook runs in whatever
+    folder the user opened, and that folder may be a stranger's. Tools read their
+    settings from the folder they start in — `uv`, which the updater runs, takes its
+    package index from a `pyproject.toml` there — so a worker started in it can be
+    steered by it. It would also hold a handle on a folder the user may delete.
+
+`PYTHON_FLAGS` is the other half: `python -m` and `python -c` put the current folder
+first on the import path, so a `json.py` lying there runs instead of the real one.
+Every interpreter the kit starts gets these flags.
+
+Callers add per-site keys on top of the returned dict.
 """
 from __future__ import annotations
 
 import os
 import subprocess
+from pathlib import Path
+
+# -I (isolated): no current folder, no PYTHONPATH, no user site-packages. PYTHONPATH
+# counts because the common `PYTHONPATH=$PYTHONPATH:/x` leaves an empty entry when it
+# was unset, and an empty entry means the current folder.
+PYTHON_FLAGS = ("-I",)
 
 # Win32 process-creation flags, as literals: see the module docstring.
 CREATE_NO_WINDOW = 0x08000000
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 DETACHED_PROCESS = 0x00000008  # named only so tests can assert it is ABSENT
+
+
+def own_folder() -> str:
+    """`~/.firekeep` (or wherever FIREKEEP_CONFIG puts it); the home folder before the
+    first install. Never the current folder."""
+    from firekeep_client import resolver
+
+    for folder in (resolver._config_path().parent, Path.home()):
+        if folder.is_absolute() and folder.is_dir():
+            return str(folder)
+    return os.path.abspath(os.sep)
+
+
+def ignore_programs_in_current_folder() -> None:
+    """Windows looks for `git` in the current folder before PATH, so a `git.exe` in an
+    opened project would run in its place. This variable turns that off, for this
+    process and everything it starts. No-op elsewhere: POSIX never looks there."""
+    if os.name == "nt":
+        os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
 
 
 def popen_kwargs(*, os_name: str | None = None) -> dict:
@@ -60,6 +94,7 @@ def popen_kwargs(*, os_name: str | None = None) -> dict:
         "stdout": subprocess.DEVNULL,
         "stderr": subprocess.DEVNULL,
         "close_fds": True,
+        "cwd": own_folder(),
     }
     if name == "nt":
         kwargs["creationflags"] = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
