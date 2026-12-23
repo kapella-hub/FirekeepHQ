@@ -11,9 +11,9 @@ from firekeep_client.adapters.pi import PACKAGE
 def fake_home(tmp_path, monkeypatch):
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setenv("HOME", str(tmp_path))
-    # The adapter honors PI_CODING_AGENT_CONFIG_DIR; a developer's real value must
+    # The adapter honors PI_CODING_AGENT_DIR; a developer's real value must
     # never leak a test render outside tmp_path (the XDG precedent in test_opencode).
-    monkeypatch.delenv("PI_CODING_AGENT_CONFIG_DIR", raising=False)
+    monkeypatch.delenv("PI_CODING_AGENT_DIR", raising=False)
     return tmp_path
 
 
@@ -82,6 +82,63 @@ def test_render_is_idempotent(fake_home, tmp_path):
     assert _read(_settings(fake_home))["packages"].count(PACKAGE) == 1
 
 
+def _render_over(fake_home, tmp_path, packages):
+    """Render onto a settings.json that already lists `packages`; return the result."""
+    _settings(fake_home).parent.mkdir(parents=True, exist_ok=True)
+    _settings(fake_home).write_text(json.dumps({"packages": packages}), encoding="utf-8")
+    get_adapter("pi").render(venv_bin=tmp_path / "venv" / "Scripts")
+    return _read(_settings(fake_home))["packages"]
+
+
+def test_the_entry_is_an_npm_source(fake_home, tmp_path):
+    """Pi reads an entry without a scheme as a folder beside settings.json.
+
+    Spelled out rather than compared with PACKAGE: clients up to 1.11.0 wrote the
+    bare name, every test compared it with the constant that was wrong, and Pi
+    never loaded the extension.
+    """
+    get_adapter("pi").render(venv_bin=tmp_path / "venv" / "Scripts")
+    assert _read(_settings(fake_home))["packages"] == ["npm:firekeep-pi"]
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (["firekeep-pi"], ["npm:firekeep-pi"]),
+        (["firekeep-pi", "npm:pi-skills"], ["npm:pi-skills", "npm:firekeep-pi"]),
+        # Someone who already ran `pi install npm:firekeep-pi` has both.
+        (["firekeep-pi", "npm:firekeep-pi"], ["npm:firekeep-pi"]),
+        # Pi rewrites an entry as an object when the user filters its resources.
+        ([{"source": "firekeep-pi", "skills": []}], ["npm:firekeep-pi"]),
+    ],
+)
+def test_render_replaces_the_bare_entry_older_clients_wrote(
+    fake_home, tmp_path, before, after
+):
+    assert _render_over(fake_home, tmp_path, before) == after
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "npm:firekeep-pi@0.1.2",
+        {"source": "npm:firekeep-pi", "extensions": []},
+        {"source": "npm:firekeep-pi@0.1.2", "extensions": []},
+    ],
+)
+def test_render_keeps_a_users_own_form_of_the_entry(fake_home, tmp_path, entry):
+    # A pinned version or a filter is the user's choice; adding the plain entry
+    # beside it would undo that choice.
+    assert _render_over(fake_home, tmp_path, [entry]) == [entry]
+
+
+def test_render_does_not_mistake_a_longer_name_for_ours(fake_home, tmp_path):
+    assert _render_over(fake_home, tmp_path, ["npm:firekeep-pi-extras"]) == [
+        "npm:firekeep-pi-extras",
+        "npm:firekeep-pi",
+    ]
+
+
 def test_render_upserts_only_the_marked_block_in_agents_md(fake_home, tmp_path):
     _agents_md(fake_home).parent.mkdir(parents=True, exist_ok=True)
     _agents_md(fake_home).write_text("# My rules\n\nDo the thing.\n", encoding="utf-8")
@@ -115,6 +172,19 @@ def test_unrender_removes_only_firekeep_entries(fake_home, tmp_path):
     assert "firekeep:instructions:begin" not in text
 
 
+@pytest.mark.parametrize(
+    "entry",
+    ["firekeep-pi", "npm:firekeep-pi", {"source": "npm:firekeep-pi", "extensions": []}],
+)
+def test_unrender_removes_every_form_firekeep_wrote(fake_home, entry):
+    _settings(fake_home).parent.mkdir(parents=True, exist_ok=True)
+    _settings(fake_home).write_text(
+        json.dumps({"packages": ["npm:pi-skills", entry]}), encoding="utf-8"
+    )
+    get_adapter("pi").unrender()
+    assert _read(_settings(fake_home))["packages"] == ["npm:pi-skills"]
+
+
 def test_unrender_is_safe_with_no_prior_render(fake_home, tmp_path):
     # A user who never installed the pi runtime must not get a crash or a file.
     get_adapter("pi").unrender()
@@ -134,13 +204,20 @@ def test_renders_no_mcp_key(fake_home, tmp_path):
 
 
 def test_config_dir_override_is_honored(tmp_path, monkeypatch):
-    monkeypatch.setenv("PI_CODING_AGENT_CONFIG_DIR", str(tmp_path / "elsewhere"))
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(tmp_path / "elsewhere"))
     get_adapter("pi").render(venv_bin=tmp_path / "venv" / "Scripts")
     assert (tmp_path / "elsewhere" / "settings.json").exists()
 
 
+def test_config_dir_override_expands_the_home_folder(fake_home, tmp_path, monkeypatch):
+    # Pi expands a leading `~` in this variable, so the adapter must as well.
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", "~/moved-pi")
+    get_adapter("pi").render(venv_bin=tmp_path / "venv" / "Scripts")
+    assert (fake_home / "moved-pi" / "settings.json").exists()
+
+
 def test_app_present_is_false_without_a_pi_config_dir(tmp_path, monkeypatch):
-    monkeypatch.setenv("PI_CODING_AGENT_CONFIG_DIR", str(tmp_path / "never-run"))
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(tmp_path / "never-run"))
     from firekeep_client.adapters.pi import app_present
 
     assert app_present() is False
@@ -149,7 +226,7 @@ def test_app_present_is_false_without_a_pi_config_dir(tmp_path, monkeypatch):
 def test_app_present_is_true_once_pi_has_run(tmp_path, monkeypatch):
     agent_dir = tmp_path / "pi-agent"
     agent_dir.mkdir(parents=True)
-    monkeypatch.setenv("PI_CODING_AGENT_CONFIG_DIR", str(agent_dir))
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(agent_dir))
     from firekeep_client.adapters.pi import app_present
 
     assert app_present() is True
