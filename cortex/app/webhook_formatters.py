@@ -11,6 +11,7 @@ _EVENT_LABELS = {
     "memory.learned": "Memory stored",
     "memory.recalled": "Memory recalled",
     "memory.write_limited": "Memory write limit reached",
+    "vault.refused": "Vault refused a request",
     "stream.ingested": "Events ingested",
     "gc.pruned": "Memory GC",
     "session.completed": "Session completed",
@@ -55,7 +56,9 @@ def _summarize(body: dict[str, Any]) -> str:
     parts = [label]
 
     # Add useful payload details
-    if payload.get("action"):
+    if event == "vault.refused":
+        parts.append(" ".join(str(payload.get(k) or "")[:120] for k in ("secret", "reason", "host")).strip())
+    elif payload.get("action"):
         parts.append(str(payload["action"])[:120])
     elif payload.get("summary"):
         parts.append(str(payload["summary"])[:120])

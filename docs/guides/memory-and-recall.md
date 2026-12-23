@@ -223,9 +223,37 @@ Config: `MEMORY_ID_V1_BRIDGE`, `MIGRATION_FREEZE` — see `docs/guides/cortex-co
 ## Secrets Vault (`vault/`)
 Encrypted secret storage for infrastructure credentials, API tokens, and connection strings. Uses Fernet symmetric encryption with values encrypted at rest in Redis DB 7 (shared with auth, distinct key prefix `vault:secret:`).
 
-**MCP Tools:** `vault_store`, `vault_retrieve`, `vault_list`, `vault_delete`
-**REST Endpoints (on Cortex :8100):** `POST /vault/secrets`, `GET /vault/secrets/{key}`, `DELETE /vault/secrets/{key}`, `GET /vault/secrets` (list metadata only)
-**Config:** `VAULT_ENABLED=true`, `VAULT_KEY=<fernet-key>` (required), `VAULT_REDIS_URL=redis://redis:6379/7`
+### Stand-in keys: using a secret without seeing it
+An agent that calls `vault_retrieve` does not get the value. It gets a **stand-in key** (`fks_…`) and an address on its own machine:
+
+```text
+- Key: fks_…                                     (goes exactly where the real key would)
+- Address: http://127.0.0.1:8799/api.openai.com  (instead of https://api.openai.com)
+```
+
+The request travels from the tool to the local helper (`firekeep out`, `docs/guides/client-kit.md`), then to `/out/{host}/{path}` on cortex-api, which swaps in the real key and calls the website. A library works unchanged once its base address and key are set, for example `OPENAI_BASE_URL` and `OPENAI_API_KEY`. What this protects and what it does not: `docs/THREAT-MODEL.md` §5.21.
+
+**The owner decides what each secret is for** in the dashboard's Vault tab:
+
+| Choice | `rules.use` | What an agent gets |
+|---|---|---|
+| A stand-in key | `web` | A stand-in for the websites named, within its limits |
+| Nothing | `locked` | A refusal. Locking never needs the vault password |
+| The real value | `raw` | The value, for what a stand-in cannot replace yet (SSH, databases) |
+
+Rules for `web`: `hosts` (exact names, no wildcards), `slot` (which header, or a basic login), `allow` and `block` (`"POST /v1/keys"`, `"* /v1/billing"`), `per_hour` (default 600), `internal` (may be on your own network), `plain_http` (only with `internal`).
+
+**The vault password** is what tells a person from an agent. Set it once on the Keep's host with `deploy/firekeep-admin vault-password set`. It is asked for when someone reveals a value, allows a new use, replaces a value, makes a stand-in that lasts longer than 12 hours, or downloads the backup files that contain the vault.
+
+**After updating an existing install** agents can still read secrets that are not set up, so nothing breaks overnight. The Vault tab says so until the owner sets up or locks each one and presses "Stop agents reading them". A new install starts closed. Replace, at the service, any key that agents have already read.
+
+**Alerts:** subscribe a webhook to `vault.refused`. It fires, at most once an hour per stand-in and reason, when a stand-in is used from another device, for another website, on a blocked path or for a locked secret, when a website's certificate does not check out, and when the vault password is guessed too often.
+
+**MCP Tools:** `vault_store`, `vault_retrieve` (a stand-in, or the value where the owner allows it), `vault_request` (ask the owner to add a secret instead of having it pasted into a chat), `vault_list`, `vault_delete`
+**REST Endpoints (on Cortex :8100):**
+- With `vault:read`: `GET /vault/secrets` (no values, with a `status` per secret), `GET /vault/secrets/{key}` (a value only as described above), `POST /vault/standins`, `POST /vault/requests`, `GET /vault/presets`, and `/out/{host}/{path}`
+- Admin: `POST /vault/secrets`, `DELETE /vault/secrets/{key}`, `PUT /vault/secrets/{key}/rules`, `GET /vault/status`, `POST /vault/unlock`, `POST /vault/lock`, `POST /vault/password`, `POST /vault/raw-reads`, `GET /vault/standins`, `DELETE /vault/standins/{id}`, `GET /vault/requests`, `DELETE /vault/requests/{key}`, `GET /vault/activity`
+**Config:** `VAULT_ENABLED=true`, `VAULT_KEY=<fernet-key>` (required), `VAULT_REDIS_URL=redis://redis:6379/7`, `VAULT_OUT_MAX_BODY_BYTES` (largest upload the exchange passes on, default 50 MB)
 **Generate key:** `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
 
 ## Corpus (`corpus/`)

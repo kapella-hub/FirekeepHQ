@@ -355,9 +355,15 @@ def _register_admin_surface_routers(app: FastAPI) -> None:
 
         # Vault endpoints (/vault/*)
         try:
+            from app.vault_exchange import alerter, resolve
             from vault.api import create_vault_router
-            app.include_router(create_vault_router())
-            logger.info("Vault router registered at /vault/*")
+            from vault.config import get_vault_settings
+            from vault.exchange import create_exchange_router
+            alert = alerter(getattr(app.state, "redis_client", None))
+            app.include_router(create_vault_router(alert=alert))
+            app.include_router(create_exchange_router(
+                resolve=resolve, alert=alert, max_body=get_vault_settings().OUT_MAX_BODY_BYTES))
+            logger.info("Vault router registered at /vault/*, exchange at /out/*")
         except Exception as exc:
             logger.error("Vault router FAILED to register: %s", exc, exc_info=True)
             app.include_router(_admin_surface_disabled_router(
@@ -818,6 +824,10 @@ async def lifespan(app: FastAPI):
                 )
             init_vault(app.state.vault_redis, vault_settings.KEY)
             logger.info("Vault initialized (encrypted storage on Redis DB 7)")
+            from vault import raw_reads
+            if not await raw_reads.decide_once(app.state.vault_redis):
+                logger.warning("Agents can still read vault secrets that are not set up. Close this in the "
+                               "dashboard's Vault tab.")
         else:
             logger.info("Vault disabled or VAULT_KEY not set")
     except Exception as exc:
@@ -932,7 +942,9 @@ class RequestBodySizeLimitMiddleware:
         self.max_bytes = max_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http":
+        # The vault's exchange streams uploads to other services and counts them against its own,
+        # larger limit (VAULT_OUT_MAX_BODY_BYTES, vault/exchange.py).
+        if scope["type"] == "http" and not scope.get("path", "").startswith("/out/"):
             headers = dict(scope.get("headers", []))
             content_length = headers.get(b"content-length")
             if content_length is not None and int(content_length) > self.max_bytes:

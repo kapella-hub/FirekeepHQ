@@ -1,8 +1,8 @@
 # MCP Tools Reference
 
-Firekeep exposes 106 MCP tools from 6 logical backends through one client-visible `firekeep` stdio gateway. The four remote services — Cortex :8080, Bridge :8070, Sentinel :8060, Relay :8050 — use Streamable HTTP behind parameterized shims. `firekeep-symdex` (38 code-intelligence tools; 30 visible by default, 8 analytics hidden behind `SYMDEX_ANALYTICS_ENABLED`) and `firekeep-decision` (2 tools) are client-local processes behind the same gateway, not HTTP endpoints. `firekeep_gateway_status` reports per-backend health; one failed backend does not remove the others.
+Firekeep exposes 107 MCP tools from 6 logical backends through one client-visible `firekeep` stdio gateway. The four remote services — Cortex :8080, Bridge :8070, Sentinel :8060, Relay :8050 — use Streamable HTTP behind parameterized shims. `firekeep-symdex` (38 code-intelligence tools; 30 visible by default, 8 analytics hidden behind `SYMDEX_ANALYTICS_ENABLED`) and `firekeep-decision` (2 tools) are client-local processes behind the same gateway, not HTTP endpoints. `firekeep_gateway_status` reports per-backend health; one failed backend does not remove the others.
 
-Tool breakdown: Cortex 30 + Bridge 7 + Sentinel 3 + Relay 25 = 65 HTTP-service tools; plus client-stdio `firekeep-symdex` 38 (30 visible, 8 analytics hidden) + `firekeep-decision` 2, and the gateway's own `firekeep_gateway_status` 1 = **106 total**. (Counted from `@mcp.tool` registrations per service, 2026-08-19.)
+Tool breakdown: Cortex 31 + Bridge 7 + Sentinel 3 + Relay 25 = 66 HTTP-service tools; plus client-stdio `firekeep-symdex` 38 (30 visible, 8 analytics hidden) + `firekeep-decision` 2, and the gateway's own `firekeep_gateway_status` 1 = **107 total**. (Counted from `@mcp.tool` registrations per service, 2026-12-22.)
 
 ## FirekeepBridge (session context)
 
@@ -70,9 +70,10 @@ Tool breakdown: Cortex 30 + Bridge 7 + Sentinel 3 + Relay 25 = 65 HTTP-service t
 | `corpus_sources` | List ingested document sources |
 | `corpus_delete` | Delete a source and all its data |
 | `vault_store` | Store an encrypted secret |
-| `vault_retrieve` | Retrieve and decrypt a secret |
+| `vault_retrieve` | Get a stand-in key for a secret and the address to use it with; the value itself only where the owner allows it |
+| `vault_request` | Ask the owner to add a secret, so nobody pastes one into a chat |
 | `vault_list` | List secret metadata (no values) |
-| `vault_delete` | Delete a secret |
+| `vault_delete` | Delete a secret. Once a vault password is set, only a person can, in the dashboard |
 
 ## Replay Engine (trace observability)
 

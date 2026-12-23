@@ -9,6 +9,7 @@ set -euo pipefail
 #   firekeep-admin members list|remove MEMBER_ID|restore MEMBER_ID
 #   firekeep-admin memory revert --credential ID --since ISO [--until ISO] [--apply]
 #   firekeep-admin memory revert-undo --revert-id ID [--apply]
+#   firekeep-admin vault-password set
 
 # eval:grade, memory:write:delegated, session:read:workspace and
 # relay:write:service are deliberately ABSENT here: they are SERVICE-ONLY
@@ -71,6 +72,11 @@ Usage:
       Restore every memory that revert archived (dry run unless --apply).
       Both call the Cortex REST API with FIREKEEP_ADMIN_KEY, else the .env
       DASHBOARD_API_KEY (FIREKEEP_API_URL, default http://localhost:8100).
+  firekeep-admin vault-password set
+      Set or reset the password that opens the vault for a person: revealing
+      a secret, saying what one may be used for, downloading a backup. Asks
+      twice, hidden; piped input is read as one line. Setting it needs this
+      host, so nobody can do it from a browser or from an agent.
 EOF
     exit 1
 }
@@ -429,6 +435,22 @@ members() {
     fi
 }
 
+# The first password can only come from here. Over HTTP, whoever got to the
+# dashboard first would own the vault. The password is never an argument, where
+# `ps` and the shell's history would keep it.
+vault_password() {
+    [ $# -eq 1 ] && [ "$1" = "set" ] || usage
+    local cmd=(docker compose exec)
+    [ -t 0 ] || cmd+=(-T)
+    cmd+=(cortex-api python -m vault.admin set-password)
+    [ -t 0 ] || cmd+=(--stdin)
+    if [ "${FIREKEEP_ADMIN_DRY_RUN:-0}" = "1" ]; then
+        printf '%q ' "${cmd[@]}"; echo
+        return
+    fi
+    "${cmd[@]}"
+}
+
 valid_iso() { [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]+)?)?(Z|[+-][0-9]{2}:[0-9]{2})$ ]]; }
 
 # Revert by credential (docs/THREAT-MODEL.md §5.19). Calls POST
@@ -508,5 +530,6 @@ case "${1:-}" in
     invite) shift; invite "$@" ;;
     members) shift; members "$@" ;;
     memory) shift; memory "$@" ;;
+    vault-password) shift; vault_password "$@" ;;
     *) usage ;;
 esac

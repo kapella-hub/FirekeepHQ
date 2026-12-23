@@ -30,7 +30,7 @@ Unified cognitive stack for AI agents. Consolidates four server services (Cortex
 |--------|-----------|---------|
 | Replay Engine | `replay/` | Structured trace log for agent actions (emitter, reader, narrowing) |
 | Auth | `auth/` | API key management, scope-based authorization |
-| Vault | `vault/` | Encrypted secret storage (Fernet + Redis) |
+| Vault | `vault/` | Encrypted secret storage (Fernet + Redis), and stand-in keys: agents use web keys through `/out/{host}/…` without seeing them (`exchange.py`). Never add `/out` to an auth skip list, and never return a value from a new route: `vault/api.py::_raw_allowed` is the one place that decides |
 | Corpus | `corpus/` | Business knowledge documents → Qdrant chunks (surfaced in memory recall) |
 
 These are shared libraries imported by multiple services (not standalone containers).
@@ -154,7 +154,7 @@ cd studio && npm test && npm run typecheck
 
 ## Agent Guidance: Secrets vs Operational Facts
 - **Non-secret operational facts** (VPS IP, service URLs, hostnames, port mappings): Store in Cortex memory with `namespace="infrastructure"` via `memory_learn`.
-- **Actual secrets** (passwords, API tokens, SSH keys, connection strings): Store in the vault via `vault_store`. Never store secrets in plain-text memory.
+- **Actual secrets** (passwords, API tokens, SSH keys, connection strings): Store in the vault via `vault_store`. Never store secrets in plain-text memory. If a person has the secret, call `vault_request` so they type it into the dashboard rather than the chat.
 - **`namespace` is a CATEGORY, not a partition, and this advice depends on that.** A `memory_recall` that names no namespace searches every namespace inside the caller's `workspace_id` — which is the actual tenancy boundary, derived from the verified principal and unforgeable — so filing a fact under `infrastructure` makes it easier to find, never harder. Naming a namespace on a recall scopes it to exactly that one, `"default"` included. This is load-bearing: when recall scoped to the literal `"default"` while this guidance sent writes to `infrastructure`, **146 memories on the live store (129 active) were unreachable by every recall the product makes** — the advice and the retrieval have to agree, and the place they agree is here. See `cortex/CLAUDE.md`'s "Namespace is a CATEGORY, not a tenant".
 
 ## Tech Stack

@@ -48,6 +48,9 @@ VALID_EVENTS = frozenset({
     # A credential hit the per-credential memory write ceiling (first refusal
     # per window; payload names the credential). THREAT-MODEL §5.19.
     "memory.write_limited",
+    # A stand-in key used from another device, for another website or against a
+    # locked secret; or the vault password guessed too often. Never a value.
+    "vault.refused",
     "stream.ingested",
     "gc.pruned",
     "session.completed",

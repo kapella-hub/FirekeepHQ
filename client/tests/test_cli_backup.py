@@ -68,6 +68,7 @@ EMPTY_STATUS = {"enabled": False, "policy": POLICY, "backups": []}
 ARTIFACTS = {
     "neo4j_data.tar.gz": b"neo4j-volume-bytes",
     "qdrant_data.tar.gz": b"qdrant-volume-bytes",
+    "redis_data.tar.gz": b"redis-volume-bytes",
     "env": b"VAULT_KEY=hunter2\n",
 }
 
@@ -128,7 +129,7 @@ class Recorder:
 
 
 def _status_only(payload=STATUS):
-    return Recorder({"/ops/backups": payload})
+    return Recorder({"/ops/backups": payload, "/vault/status": {"password_set": False}})
 
 
 def _linked(configured, key="nxs_admin_key"):
@@ -645,3 +646,130 @@ def test_bare_backup_reports_status(configured, monkeypatch, capsys):
 def test_unknown_action_is_refused_by_the_parser():
     with pytest.raises(SystemExit):
         cli._build_parser().parse_args(["backup", "delete"])
+
+
+class TestAVaultWithAPassword:
+    """The archive holds the vault and its key, so the server wants a person for all but the manifest."""
+
+    @pytest.fixture
+    def server(self, configured, monkeypatch):
+        _linked(configured)
+        files, state = _file_server(_manifest()), {"token": None, "passwords": [], "expire_after": None, "served": 0}
+        status = _status_only()
+
+        def get_json(url, **kw):
+            return {"password_set": True} if url.endswith("/vault/status") else status(url, **kw)
+
+        def get_file(url, path, **kw):
+            if not url.endswith("manifest.json"):
+                if state["token"] is None or kw["headers"].get("X-Vault-Unlock") != state["token"]:
+                    raise TransportError("GET failed: 403 Unlock the vault first", status=403)
+                state["served"] += 1
+                if state["served"] == state["expire_after"]:
+                    state["token"] = None
+            return files(url, path, **kw)
+
+        def post_json(url, body, **kw):
+            assert url.endswith("/vault/unlock") and kw["headers"]["X-API-Key"] == "nxs_admin_key"
+            state["passwords"].append(body["password"])
+            if body["password"] != "correct horse battery":
+                raise TransportError("POST failed: 403 wrong", status=403)
+            state["token"] = f"token-{len(state['passwords'])}"
+            return {"token": state["token"], "seconds": 600}
+
+        for name, fake in (("get_json", get_json), ("get_file", get_file), ("post_json", post_json)):
+            monkeypatch.setattr(backups, name, fake)
+        monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+        monkeypatch.setattr(backups.getpass, "getpass", lambda _prompt: "correct horse battery")
+        return state
+
+    def test_it_asks_once_and_outlasts_an_unlock(self, server, dest):
+        server["expire_after"] = 1
+        assert cli.main(["backup", "pull", "--dest", str(dest)]) == 0
+        assert len(server["passwords"]) == 2, "unlocked again by itself"
+        assert (dest / f"firekeep-backup-{NEWEST}" / "env").read_bytes() == ARTIFACTS["env"]
+
+    def test_a_wrong_password_is_said_plainly(self, server, monkeypatch, capsys, dest):
+        monkeypatch.setattr(backups.getpass, "getpass", lambda _prompt: "nope")
+        assert cli.main(["backup", "pull", "--dest", str(dest)]) == 1
+        assert "wrong vault password" in _out(capsys)
+
+    @pytest.fixture
+    def nobody(self, server, monkeypatch):
+        """A scheduled pull: no terminal, and the server gives out the memories only."""
+        monkeypatch.setattr("sys.stdin.isatty", lambda: False, raising=False)
+        guarded = backups.get_file
+        plain = _file_server(_manifest())
+
+        def get_file(url, path, **kw):
+            return (guarded if url.endswith("/env") else plain)(url, path, **kw)
+        monkeypatch.setattr(backups, "get_file", get_file)
+        return server
+
+    def test_unattended_it_saves_the_memories_and_says_what_is_missing(self, nobody, capsys, dest):
+        assert cli.main(["backup", "pull", "--dest", str(dest)]) == 0
+        pulled = dest / f"firekeep-backup-{NEWEST}"
+        assert (pulled / "neo4j_data.tar.gz").exists() and not (pulled / "env").exists()
+        assert "env" in (pulled / backups.LEFT_OUT_NAME).read_text() and nobody["passwords"] == []
+        assert "left out env" in _out(capsys)
+        assert "without the vault; last full pull never" in backups._last_pull_phrase()
+        assert cli.main(["backup", "restore"]) == 0 and "does NOT contain env" in _out(capsys)
+
+    def test_a_full_pull_is_remembered_and_never_pushed_out(self, nobody, monkeypatch, capsys, dest):
+        full = dest / "firekeep-backup-20260801-043000"
+        full.mkdir()
+        (full / "manifest.json").write_text(json.dumps({"files": [{"name": "env"}, {"name": "redis_data.tar.gz"}]}))
+        (full / "env").write_text("VAULT_KEY=x")
+        (full / "redis_data.tar.gz").write_text("x")
+        backups.write_pull_state("20260801-043000", full)
+        # Later ones without the vault, and one that failed after a mistyped password: only its manifest is there.
+        for day in ("20260810", "20260811", "20260812"):
+            (dest / f"firekeep-backup-{day}-043000").mkdir()
+            (dest / f"firekeep-backup-{day}-043000" / "manifest.json").write_bytes((full / "manifest.json").read_bytes())
+        assert cli.main(["backup", "pull", "--dest", str(dest)]) == 0
+        assert full.exists() and not (dest / "firekeep-backup-20260810-043000").exists()
+        assert cli.main(["backup", "pull", "--dest", str(dest)]) == 0, "twice, and it still knows the full one"
+        _out(capsys)
+        assert cli.main(["backup", "restore"]) == 0 and str(full) in _out(capsys)
+
+    def test_a_server_backup_that_lacks_the_vault_is_not_taken_for_a_full_one(self, server, capsys, dest, monkeypatch):
+        full = dest / "firekeep-backup-20260801-043000"
+        full.mkdir()
+        (full / "manifest.json").write_text(json.dumps(_manifest("20260801-043000")))
+        for name, body in ARTIFACTS.items():
+            (full / name).write_bytes(body)
+        manifest = _manifest()
+        manifest["files"] = [f for f in manifest["files"] if f["name"] != "env"]
+        monkeypatch.setattr(backups, "get_file", _file_server(manifest))
+        for day in ("20260810", "20260811", "20260812"):
+            (dest / f"firekeep-backup-{day}-043000").mkdir()
+            (dest / f"firekeep-backup-{day}-043000" / "manifest.json").write_text(json.dumps(manifest))
+            for name in ("neo4j_data.tar.gz", "qdrant_data.tar.gz", "redis_data.tar.gz"):
+                (dest / f"firekeep-backup-{day}-043000" / name).write_bytes(ARTIFACTS[name])
+        assert cli.main(["backup", "pull", "--dest", str(dest)]) == 0
+        said = _out(capsys)
+        assert full.is_dir() and "has no env" in said and "treat it as a secret" not in said
+        assert "env" in (dest / f"firekeep-backup-{NEWEST}" / backups.LEFT_OUT_NAME).read_text()
+
+    def test_a_closed_vault_without_a_password_leaves_the_same_files_out(self, server, monkeypatch, capsys, dest):
+        monkeypatch.setattr(backups, "get_json", Recorder({
+            "/ops/backups": STATUS, "/vault/status": {"password_set": False, "raw_reads_closed": True}}))
+        plain = _file_server(_manifest())
+
+        def get_file(url, path, **kw):
+            if url.endswith("/env"):
+                raise TransportError("GET env", status=409)
+            return plain(url, path, **kw)
+        monkeypatch.setattr(backups, "get_file", get_file)
+        assert cli.main(["backup", "pull", "--dest", str(dest)]) == 0
+        assert "vault-password set" in _out(capsys) and server["passwords"] == []
+
+    def test_a_person_then_completes_the_same_one(self, nobody, monkeypatch, dest):
+        assert cli.main(["backup", "pull", "--dest", str(dest)]) == 0
+        monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+        assert cli.main(["backup", "pull", "--dest", str(dest)]) == 0
+        pulled = dest / f"firekeep-backup-{NEWEST}"
+        assert (pulled / "env").exists() and not (pulled / backups.LEFT_OUT_NAME).exists()
+        monkeypatch.setattr("sys.stdin.isatty", lambda: False, raising=False)
+        assert cli.main(["backup", "pull", "--dest", str(dest)]) == 0
+        assert not (pulled / backups.LEFT_OUT_NAME).exists() and "left_out" not in backups.read_pull_state()

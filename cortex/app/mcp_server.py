@@ -10,6 +10,7 @@ import atexit
 import asyncio
 import json
 import logging
+from datetime import datetime, timezone
 
 import httpx
 from fastmcp import FastMCP
@@ -1053,6 +1054,9 @@ async def vault_store(
 ) -> str:
     """Store an encrypted secret (Fernet). Use for real secrets only.
 
+    Only for a value you already hold, such as a password you just generated. If a person has it,
+    use vault_request instead: they type it into the dashboard and it never enters this chat.
+
     For non-secret operational facts (VPS IPs, service URLs, hostnames) use
     memory_learn with namespace="infrastructure" instead — they don't need
     encryption and are easier to recall. `namespace` there is a CATEGORY
@@ -1080,21 +1084,69 @@ async def vault_store(
         resp.raise_for_status()
         return f"Secret '{key}' stored securely in the vault."
     except httpx.HTTPStatusError as exc:
-        return _format_error(exc)
+        return _vault_said(exc)
     except httpx.RequestError as exc:
         return _connection_error(exc)
 
 
+# The client kit replaces this with its helper's address; see client/firekeep_client/out.py.
+_OUT_MARKER = "{{FIREKEEP_OUT}}"
+
+
+def _vault_said(exc: httpx.HTTPStatusError) -> str:
+    """The vault's refusals say what to do next, so pass its words on."""
+    if exc.response.status_code in (400, 403, 409):
+        try:
+            detail = exc.response.json().get("detail")
+        except ValueError:
+            detail = None
+        if isinstance(detail, str):
+            return f"Error ({exc.response.status_code}): {detail}"
+    return _format_error(exc)
+
+
+def _agent_header() -> dict[str, str]:
+    agent, _ = _header_identity()
+    return {"X-Agent-Id": agent} if agent else {}
+
+
+def _stand_in_text(data: dict) -> str:
+    host, slot, key = data["hosts"][0], data["slot"], data["stand_in"]
+    how = (f'-u "{slot["username"] or "user"}:{key}"' if slot["kind"] == "basic"
+           else f'-H "{slot["header"]}: {slot["prefix"]}{key}"')
+    until = datetime.fromtimestamp(data["expires"], timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    return "\n".join([
+        f"## Stand-in for {data['key']}",
+        f"- **Key:** {key}  (put it exactly where the real key would go)",
+        f"- **Address:** {_OUT_MARKER}/{host}  (instead of https://{host})",
+        f"- **Example:** curl {_OUT_MARKER}/{host}/ {how}",
+        f"- **Works for:** {', '.join(data['hosts'])}, from this device, until {until}",
+        "",
+        "This is not the real key; the Keep swaps it on the way out, and nobody can show you the real one. "
+        f"Put {_OUT_MARKER}/ in front of any link to those websites that a reply gives you, too. "
+        "It is safe in a file on this device, and useless anywhere else.",
+    ])
+
+
 @mcp.tool()
 async def vault_retrieve(key: str) -> str:
-    """Retrieve and decrypt a secret from the vault.
+    """Get what you need to USE a secret: a stand-in key and the address to use it with.
+
+    The stand-in goes where the real key would, and the Keep swaps it on the way out, so the real
+    value never reaches you. Secrets their owner has marked readable come back as the value itself.
 
     Args:
         key: Secret name.
     """
     try:
         client = await _get_client()
-        resp = await client.get(f"/vault/secrets/{key}")
+        resp = await client.post("/vault/standins", json={"key": key}, headers=_agent_header())
+        if resp.is_success:
+            return _stand_in_text(resp.json())
+        if resp.status_code != 409:
+            resp.raise_for_status()
+        # Not a web key. Whether its value may be handed over is the vault's decision, not this tool's.
+        resp = await client.get(f"/vault/secrets/{key}", headers=_agent_header())
         resp.raise_for_status()
         data = resp.json()
         lines = [f"## Secret: {data['key']}"]
@@ -1109,8 +1161,32 @@ async def vault_retrieve(key: str) -> str:
         return "\n".join(lines)
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code == 404:
-            return f"Secret '{key}' not found in the vault."
-        return _format_error(exc)
+            return f"Secret '{key}' not found in the vault. Ask its owner to add it with vault_request."
+        return _vault_said(exc)
+    except httpx.RequestError as exc:
+        return _connection_error(exc)
+
+
+@mcp.tool()
+async def vault_request(key: str, reason: str, host: str = "") -> str:
+    """Ask the owner to add a secret, so nobody has to paste one into a chat.
+
+    They see the note in the dashboard and type the value there. Never include a value here.
+
+    Args:
+        key: The name to store it under (letters, digits, dots, hyphens, underscores).
+        reason: What it is for, in a sentence the owner will understand.
+        host: The website it is for, such as api.example.com. The owner checks and enters it themselves.
+    """
+    try:
+        client = await _get_client()
+        resp = await client.post("/vault/requests", json={"key": key, "reason": reason, "host": host},
+                                 headers=_agent_header())
+        resp.raise_for_status()
+        return (f"Asked for '{key}'. The owner adds it in the Firekeep dashboard, Vault tab. "
+                "Tell them it is waiting, then call vault_retrieve once they have.")
+    except httpx.HTTPStatusError as exc:
+        return _vault_said(exc)
     except httpx.RequestError as exc:
         return _connection_error(exc)
 
@@ -1134,11 +1210,12 @@ async def vault_list(category: str | None = None) -> str:
         if not secrets:
             suffix = f" in category '{category}'" if category else ""
             return f"No secrets found in the vault{suffix}."
+        says = {"locked": " (locked by its owner)", "not_set_up": " (not set up)"}
         lines = [f"## Vault Secrets ({len(secrets)} entries)"]
         for s in secrets:
             cat = f" [{s['category']}]" if s.get("category") else ""
             desc = f" — {s['description']}" if s.get("description") else ""
-            lines.append(f"- **{s['key']}**{cat}{desc}")
+            lines.append(f"- **{s['key']}**{cat}{desc}{says.get(s.get('status'), '')}")
         return "\n".join(lines)
     except httpx.HTTPStatusError as exc:
         return _format_error(exc)
@@ -1149,6 +1226,8 @@ async def vault_list(category: str | None = None) -> str:
 @mcp.tool()
 async def vault_delete(key: str) -> str:
     """Delete a secret from the vault (irreversible).
+
+    Once a vault password is set, only a person can do this, in the dashboard.
 
     Args:
         key: Secret name.
@@ -1161,6 +1240,9 @@ async def vault_delete(key: str) -> str:
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code == 404:
             return f"Secret '{key}' not found in the vault."
+        if exc.response.headers.get("X-Firekeep-Vault") == "locked":
+            return (f"Not deleted: that needs the vault password, which only a person has. "
+                    f"Ask the owner to delete '{key}' in the dashboard, under Vault.")
         return _format_error(exc)
     except httpx.RequestError as exc:
         return _connection_error(exc)

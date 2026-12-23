@@ -27,6 +27,7 @@ from firekeep_client import (
     backups,
     dexes,
     maildexsync,
+    out,
     pathenv,
     report,
     resolver,
@@ -1003,6 +1004,11 @@ def cmd_uninstall(args) -> int:
             removed.append(msg)
     except Exception as exc:  # noqa: BLE001 — PATH cleanup is best-effort, never fatal
         failed.append(f"PATH cleanup: {exc}")
+
+    # Not connected, or the port is someone else's: then there is no helper of ours to stop.
+    with contextlib.suppress(Exception):
+        if out.stop():
+            removed.append("the local helper for stand-in keys (stopped)")
 
     # Delete ~/.firekeep last (junction-safe — see _remove_home).
     r, f = _remove_home(home)
@@ -2531,6 +2537,11 @@ def cmd_backup(args) -> int:
     return backups.run(args)
 
 
+def cmd_out(args) -> int:
+    """`firekeep out serve|status|stop` — dispatch only; see firekeep_client.out."""
+    return out.run(args)
+
+
 def cmd_personal(args) -> int:
     """Toggle Firekeep personal (bypass) mode for THIS session.
 
@@ -3395,6 +3406,11 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="deployment ADMIN key for `link` (prompts when omitted; "
                              "required with no TTY)")
     backup.set_defaults(func=cmd_backup)
+
+    out_parser = sub.add_parser(
+        "out", help="the local address stand-in keys are used with — status, serve, stop")
+    out_parser.add_argument("action", nargs="?", choices=["status", "serve", "stop"], default="status")
+    out_parser.set_defaults(func=cmd_out)
 
     personal = sub.add_parser(
         "personal",

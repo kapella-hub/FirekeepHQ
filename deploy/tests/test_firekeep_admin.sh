@@ -185,6 +185,17 @@ done
 grep -q 'printf .X-API-Key: %s' deploy/firekeep-admin \
     || { echo "FAIL: memory_api must pass the admin key on stdin, not argv"; exit 1; }
 
+# vault-password (2026-12-22): set on this host only, never as an argument.
+VAULT_OUT="$(FIREKEEP_ADMIN_DRY_RUN=1 bash deploy/firekeep-admin vault-password set < /dev/null)"
+[ "$VAULT_OUT" = "docker compose exec -T cortex-api python -m vault.admin set-password --stdin " ] \
+    || { echo "FAIL: vault-password set dispatch: $VAULT_OUT"; exit 1; }
+for bad in "" "show" "set hunter2"; do
+    # shellcheck disable=SC2086
+    if FIREKEEP_ADMIN_DRY_RUN=1 bash deploy/firekeep-admin vault-password $bad >/dev/null 2>&1; then
+        echo "FAIL: 'vault-password ${bad}' should exit nonzero"; exit 1
+    fi
+done
+
 # Every Redis call must go through rcli (stdin closed). `docker compose exec`
 # reads stdin, so a direct "${REDIS[@]}" call inside a `while read` loop eats
 # the loop's input and the loop stops after one record (2026-10-04, live VPS).
@@ -195,4 +206,4 @@ for f in deploy/firekeep-admin deploy/bootstrap-keys.sh; do
         || { echo "FAIL: $f has no stdin-closed rcli helper"; exit 1; }
 done
 
-echo "PASS: firekeep-admin create/revoke/invite/audit/members/memory dispatch + scope sync + fail-fast"
+echo "PASS: firekeep-admin create/revoke/invite/audit/members/memory/vault-password dispatch + scope sync + fail-fast"

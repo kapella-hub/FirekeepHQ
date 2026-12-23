@@ -1089,6 +1089,21 @@ The desktop operator, and the registry's first `role: "capability"` entry. Every
 
 **Import boundary:** the kit spine never imports `firekeep_hands` at module level. `cmd_hands`, `_run_hands_broker` and the wheel delegation all import inside the function, and the doctor row reaches the broker over loopback HTTP rather than through the wheel — the same rule that keeps tree-sitter out of every PreToolUse gate (`client/tests/test_import_boundary.py`).
 
+## Stand-in keys on this machine (client kit — `firekeep out`, `firekeep_client.out`)
+`firekeep out status|serve|stop`. A small HTTP helper on `127.0.0.1:8799` that agents send requests to when they use a stand-in key (`docs/guides/memory-and-recall.md`, "Stand-in keys"). A request to `http://127.0.0.1:8799/api.example.com/v1/things` carrying a stand-in where the key would go is passed to `/out/api.example.com/v1/things` on the Keep, which swaps in the real key. The real key never reaches this machine.
+
+**Nobody has to start it.** The gateway starts it the first time `vault_retrieve` returns a stand-in, and again when a gateway starts on a machine that has used one before (the `out-used` file beside the config). It outlives the agent, so scripts the agent leaves running keep working. For a job that must survive a reboot with no agent open, run `firekeep out serve` from your own scheduler. `firekeep uninstall` stops it.
+
+**What it refuses:** a request with no stand-in in it, so this device's key cannot be used for anything else; a request from a web page (any `Origin` header, a `Sec-Fetch-Site` other than `none`, or a `Host` that is not its own address); any path to the Keep other than `/out/`; and everything in personal mode.
+
+**Why the gateway checks who is listening.** Any user of the machine can open a port first. Before an agent is given the address, the listener must prove with an HMAC over its port and a fresh random value that it holds this device's key.
+
+**Updates.** A gateway from a newer version replaces an older helper. One from an older version, in an agent that was open before the update, leaves the newer helper alone.
+
+**Port taken?** Set `[out] port = <number>` in `~/.firekeep/config`.
+
+**Only the gateway fills in the address.** The server's text carries the marker `{{FIREKEEP_OUT}}`, and `gateway.py` replaces it for `vault_retrieve` alone. A runtime wired straight to `cortex-mcp` without the gateway sees the marker and cannot use a stand-in yet.
+
 ## Keep Backup (client kit — `firekeep_client.backups`)
 `firekeep backup status|list|link|pull|restore` — the workstation half of the Keep's backup story (server half + disaster runbook: [`docs/guides/backup-and-restore.md`](backup-and-restore.md)). `status`/`list` read the member-visible `GET /ops/backups`; `link` stores a deployment ADMIN key (`[backup] admin_key`, 0600) after verifying it against the live admin download gate — a key discovered broken at disaster-time is the failure mode; `pull` streams the newest backup via `transport.get_file` (same TLS/error contract as every other kit request), verifies EVERY sha256 against the manifest, keeps 3 local pulls; `restore` prints the guided host-side steps, never remote-executes. Download is admin-only permanently — archives hold every member's private corpus plus `.env`/`VAULT_KEY`, and the enrolled-member ceiling means any new scope reaches every member, so no `backup:*` scope may enter `SCOPES` (guarded by `test_no_backup_scope_exists`). Doctor gains a `backup` row (warn > 36 h, fail on never) that also discloses when the machine stores an admin key.
 

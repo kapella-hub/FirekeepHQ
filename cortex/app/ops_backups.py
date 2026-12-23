@@ -13,6 +13,11 @@ The two routes are deliberately asymmetric (spec §3):
   staleness nag only the owner can see nags nobody.
 - ``GET /ops/backups/{stamp}/{filename}`` is ADMIN-ONLY, permanently. A raw
   volume tar is every member's private corpus, and `env` carries VAULT_KEY.
+  Since 2026-12 the files that open the vault also need it unlocked, once a
+  vault password is set: `env` plus `redis_data` IS every secret, and the admin
+  key alone is within reach of anyone with the dashboard's login. The memories
+  themselves (WITHOUT_VAULT) still download with the admin key, so a scheduled
+  off-site pull keeps working with nobody there to type a password.
   No `backup:*` scope may ever be introduced to make this "granular": since
   v1.0.0 an enrolled member is stamped ENROLLABLE_SCOPES = SCOPES − {admin, *},
   so a new scope here would be handed to every member automatically. Guarded by
@@ -33,11 +38,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
 from auth.middleware import require_scope
+from vault import activity, human, raw_reads
+from vault import store as vault_store
+from vault.api import require_unlock
+from vault.config import get_vault_settings
 
 logger = logging.getLogger(__name__)
 
@@ -185,6 +194,22 @@ def _resolve_file(root: Path, stamp: str, filename: str) -> Path | None:
     return None
 
 
+# Files with no part of the vault in them. Anything not named here is treated as if it had.
+WITHOUT_VAULT = frozenset({"manifest.json", "neo4j_data.tar.gz", "qdrant_data.tar.gz", "ollama_data.tar.gz",
+                           "COMMIT", "MODE", "PREFIX"})
+
+
+async def _vault_is_shut(vault_redis) -> bool:
+    """Would the vault refuse this caller's key alone? Then the files that contain it must too, also
+    before the first password is set: until then nobody can reveal a value, here or there."""
+    if vault_redis is None:
+        settings = get_vault_settings()
+        if settings.ENABLED and settings.KEY:
+            raise HTTPException(status_code=503, detail="The vault did not start, so its backup stays shut.")
+        return False  # this Keep has no vault
+    return await human.is_set(vault_redis) or await raw_reads.closed(vault_redis)
+
+
 def create_ops_backups_router() -> APIRouter:
     router = APIRouter(prefix="/ops/backups", tags=["ops"])
 
@@ -211,13 +236,20 @@ def create_ops_backups_router() -> APIRouter:
     async def download_backup_file(
         stamp: str,
         filename: str,
+        request: Request,
         identity: dict = Depends(require_scope("admin")),
     ):
         """Stream one file out of one backup. Admin only — see the module docstring."""
+        vault_redis = vault_store.redis_client()
+        guarded = filename not in WITHOUT_VAULT and await _vault_is_shut(vault_redis)
+        if guarded:
+            await require_unlock(request, identity)
         root = _backups_dir()
         path = await run_in_threadpool(_resolve_file, root, stamp, filename)
         if path is None:
             raise HTTPException(status_code=404, detail="No such backup file")
+        if guarded:
+            await activity.record(vault_redis, "backup_downloaded", identity=identity, file=f"{stamp}/{filename}")
         return FileResponse(
             path,
             media_type="application/octet-stream",

@@ -50,6 +50,7 @@ cp .env.example .env
 | `VAULT_ENABLED` | `True` | Enable encrypted secret vault |
 | `VAULT_KEY` | (required) | Fernet encryption key for vault |
 | `VAULT_REDIS_URL` | `redis://redis:6379/7` | Redis connection for vault |
+| `VAULT_OUT_MAX_BODY_BYTES` | `52428800` | Largest request `/out/*` passes on to a website for a stand-in key |
 | `SKILL_SYNTHESIS_ENABLED` | `False` | Server-side session→skill synthesis. Off by default — skills are client-authored via the `skill_create` MCP tool. Enable only on a fast-LLM deploy. |
 | `KNOWLEDGE_ENABLED` | `True` | Docs→skills pipeline (`knowledge_ingest` / `knowledge_ingest_url` — corpus ingest + draft-skill queue) |
 | `COLLECTORS_ENABLED` | `False` | Master switch for scheduled doc collectors (opt-in). Gates the `GET /collectors` router and every per-collector run. |
@@ -179,7 +180,7 @@ baked into the collection at creation.
 | 4 | FirekeepSentinel | `ns:` |
 | 5 | FirekeepRelay | `nr:` |
 | 6 | Replay Engine + Evals | `rp:` |
-| 7 | Auth + Vault (shared DB, distinct key prefixes) | `auth:`, `vault:secret:` |
+| 7 | Auth + Vault (shared DB, distinct key prefixes) | `auth:`, `vault:` |
 
 ## Environment Variable Prefixes
 

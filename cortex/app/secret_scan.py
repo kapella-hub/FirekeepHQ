@@ -39,6 +39,10 @@ _PATTERNS: list[tuple[str, re.Pattern]] = [
     ("Connection String", re.compile(r"(?i)(?:mongodb|postgres|mysql|redis|amqp)://[^\s'\"]{10,}")),
 ]
 
+# Stand-in keys (vault/standins.py) look like secrets and are not: they work only through the Keep,
+# from the device they were issued to.
+_STAND_IN = re.compile(r"fks_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])")
+
 # Minimum entropy threshold for high-entropy string detection
 _ENTROPY_THRESHOLD = 4.5
 _ENTROPY_MIN_LENGTH = 20
@@ -94,6 +98,7 @@ def scan_text(text: str) -> list[dict[str, Any]]:
     """
     if not text:
         return []
+    text = _STAND_IN.sub("", text)
 
     findings = []
 

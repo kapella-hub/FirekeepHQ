@@ -118,7 +118,9 @@ class TestMemberDexKeys:
             app.state.identity = ALICE
             await _store(c, "maildex.acct1")
             app.state.identity = ADMIN
-            assert (await c.get("/vault/secrets/maildex.acct1")).status_code == 200
+            # Admin is what the dashboard's key carries, and its login may be within an agent's reach:
+            # on its own it no longer opens a member's mail password.
+            assert (await c.get("/vault/secrets/maildex.acct1")).status_code == 409
             listed = (await c.get("/vault/secrets")).json()["secrets"]
             assert any(s["key"] == "maildex.acct1" for s in listed)
             assert (await c.delete("/vault/secrets/maildex.acct1")).status_code == 200

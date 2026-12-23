@@ -245,7 +245,7 @@ Fourteen tabs (`data-tab` attributes in `index.html`):
 | Patterns   | Cortex :8100      | Discovered strategies, confidence, effectiveness lift |
 | Replay     | Cortex :8100      | Per-session trace timeline, context-at, narrowing     |
 | Evals      | Cortex :8100      | Tier-1 quality metrics, trend arrows                  |
-| Vault      | Cortex :8100      | Encrypted secret metadata (list/store/delete)         |
+| Vault      | Cortex :8100      | Set up, lock and reveal secrets; stand-ins in use; activity         |
 | Policy     | Cortex :8100      | Policy rules + block/rethink decision audit log       |
 | Operations | Cortex :8100      | Celery workers + Redis queue depths                   |
 
