@@ -132,9 +132,13 @@ class TestConfusedDeputyClosure:
     async def test_admin_caller_key_reaches_vault(
         self, monkeypatch, proxy_client, auth_env, redis
     ):
+        from vault import raw_reads
         from vault.store import store_secret
 
         await store_secret(key="prod-db-password", value="hunter2")
+        # An install from before stand-in keys whose owner has not closed raw reads: the one state
+        # in which this read reaches a value, which is what proves the caller's key was presented.
+        await raw_reads.put(redis, closed=False)
         monkeypatch.setattr(
             mcp_mod, "get_http_headers", _fake_headers(auth_env["admin"])
         )

@@ -31,7 +31,7 @@ Everything below is one of those two.
 
 | Asset | Where | Why it matters |
 |---|---|---|
-| Vault secrets | Redis DB 7, Fernet-encrypted at rest | Decrypted on read. Holds the customer's *other* systems' credentials — this is the highest-value target and the one that was actually leaked. |
+| Vault secrets | Redis DB 7, Fernet-encrypted at rest | Decrypted on the Keep when used; a value set up for the web never leaves it (§5.21). Holds the customer's *other* systems' credentials — this is the highest-value target and the one that was actually leaked. |
 | `VAULT_KEY` | `.env`, plaintext | Decrypts the above. Compromise of `.env` is compromise of the vault. |
 | API keys | Redis DB 7, SHA-256 hashed | An `admin` key is total authority. |
 | Memories | Qdrant (vectors + payloads) and Neo4j | The product's substance. Plaintext at rest; often contains code, hostnames, and whatever an agent was told. |
@@ -143,6 +143,12 @@ nginx with basic auth, injecting an admin-scoped `DASHBOARD_API_KEY` on every
   they are no longer exempt). The auth-gated JSON routes under `/dashboard/api/*`
   stay: the `:8040` SPA calls them through nginx with `DASHBOARD_API_KEY`. Guarded
   by `cortex/tests/test_legacy_dashboard_removed.py`.
+
+- **Fixed 2026-12-22:** the page's `esc()` helper escaped `<`, `>` and `&` but not
+  quotes, and several callers put its result inside an HTML attribute. A Sentinel
+  event source, a session file path or a webhook address containing a quote could
+  end the attribute and run script in an admin's browser. `esc()` now escapes both
+  quotes, and the Vault tab builds its rows from text nodes, never from HTML.
 
 ### 5.3 The URL crawler
 
@@ -1274,6 +1280,86 @@ keys from its body, so an admin can produce `own`-tier memories for itself.
 no tier yet; the decision board's evidence recall runs with no principal, so with
 auth on it marks everything a claim.
 
+### 5.21 Agents use secrets they never see (2026-12-22)
+
+Until this change `vault_retrieve` decrypted a secret and returned it as text, so the
+value entered the model's context, the runtime's transcript on disk and the model
+provider. Every enrolled device holds `vault:read`, so any agent on any of them could
+read every secret, and nothing recorded that it had.
+
+**What happens now.** For a secret its owner has set up for the web, an agent gets a
+*stand-in key*: 32 random bytes that answer only to the credential they were issued to.
+Its request goes to `/out/{host}/{path}` on cortex-api, which checks the owner's rules
+(website, method and path, hourly count), swaps in the real key and forwards the request
+(`vault/exchange.py`). `GET /vault/secrets/{key}` hands over a value only when one of
+these holds, and records which:
+
+| Who | When |
+|---|---|
+| A person | `admin` scope **and** the vault unlocked with the vault password |
+| The owner's exception | the secret is marked "the real value" (`use: raw`) |
+| A connector | a `maildex.`-style key read by a non-admin device of the member who owns it |
+| Not switched over | the install predates this, the secret is not set up, and the owner has not pressed "Stop agents reading them" |
+
+**The vault password.** §5.2 and §5.8 already say that the dashboard's login proves
+nothing about a person: nginx adds an admin key to every call, and an agent may be able
+to read that login. Deleting a secret needs the password too, or deleting and storing again would replace a value
+without it. For the same reason the page must never run text an agent wrote: that script
+could wait for the password. Every value from outside is escaped, also inside click handlers, and the
+page is served with a policy that stops other sites from framing it. So revealing a value, allowing a new use, replacing a value, issuing a
+long-lasting stand-in, reopening raw reads and downloading the backup files that open the vault also need
+a password that no agent holds. It can be set only on the Keep's own host
+(`firekeep-admin vault-password set`), because whoever reached an HTTP route for it first
+would own the vault. Five wrong tries stop unlocking for 15 minutes and raise an alert, and so do 20 in a day.
+Locking a secret never needs it.
+
+**Backups were a way round all of this.** The nightly archive holds `.env` (with
+`VAULT_KEY`) and the Redis data it decrypts, and an admin key could download both. Once a
+vault password is set those files need an unlock; on an install where agents cannot read
+values and no password was set yet, nobody can download them. The Neo4j and Qdrant archives do not, so
+a scheduled off-site pull keeps saving the memories.
+
+**The record cannot be dodged.** A use is written down before the request leaves, and nothing is sent when that
+fails: many servers act on a request whose sender never finishes it. How it ended is added afterwards. Each secret
+keeps its own last 2,000 entries of each kind, so using one a great deal does not push out what happened to another.
+A secret with a cap of 600 requests an hour therefore shows at least its last three hours of constant use.
+
+**The exchange as an SSRF surface.** It dials only addresses it resolved and checked
+itself, never the name a second time, so DNS cannot change the answer in between. Public
+addresses only, unless the owner marks the secret internal; an internal one may reach
+private ranges but never loopback, link-local, cloud metadata or the networks the
+container itself is on, where Redis, Neo4j and Qdrant listen without a password
+(`cortex/app/vault_exchange.py`). Certificates are checked against the website's name.
+Redirects are returned, not followed.
+
+**What it does not stop:**
+
+- **Misuse.** An agent can do anything the key allows, at that website, within the rules.
+- **A website that hands out keys, or gives the key back in another shape.** An echo is hidden however its characters are
+  escaped (address, JSON, HTML), in base64 and hex, and in UTF-16 and UTF-32, also when the network splits it, and
+  raises an alert. The caller cannot ask for another alphabet, and a reply that declares one is refused. A website
+  that sends the key back in two separate messages, cut off before its end, or transformed some other way gets past
+  that. It is a website that already holds the key. A cut-off key is passed on deliberately: hiding a beginning
+  would confirm guesses of a beginning, one character at a time.
+- **Checking a guess.** Where a website repeats what it is sent, an agent can send a guess and see whether it
+  comes back hidden, and one large request can carry millions of guesses. That finds nothing about a real random
+  key. A guessable value, such as a password someone made up, can be found that way. The hit raises an alert,
+  and setting up a value under 16 characters for the web shows a warning.
+- **An agent on the Keep's own host.** Anyone who can run Docker there can read `VAULT_KEY`.
+  Full protection needs agents to run on another machine, or as a user without Docker.
+- **Watching the person.** Malware, or Hands with screenshots, can see a value while it is
+  shown, and a keylogger can take the vault password.
+- **Secrets a stand-in cannot replace yet:** SSH keys, database passwords, signing keys.
+  They can be locked, or read by agents as an exception.
+- **Mail passwords.** Maildex signs in from the member's machine, so that device can still
+  read them.
+- **An unencrypted link.** Over plain HTTP between a device and the Keep, the device's own
+  key and the vault password can be read off the network. Use TLS or a VPN.
+- **A stand-in sent straight to a stranger.** It is useless there, but the Keep never sees
+  the attempt, so nothing is recorded or alerted.
+- **Values agents have already read.** Setting a secret up does not make agents forget it.
+  Replace the key at the service.
+
 ## 6. Threats, ranked
 
 | # | Threat | State |
@@ -1301,6 +1387,8 @@ auth on it marks everything a claim.
 | 20 | A member key queues skill synthesis of a teammate's session (the worker reads it with the internal key and files a draft every `memory:read` holder sees), or writes replay events under a teammate's session id to skew her evals, OWM and patterns | **Fixed 2026-10-05** — `/skill/evaluate` presents the caller's key to Bridge and queues nothing unless Bridge lets it read the session (404 otherwise, 503 if Bridge is down); a request-path replay event or gateway action naming a session its verified writer does not own is filed under `"unknown"` (§5.16). Residual: attribution fails open while the owner of an unstamped session is not yet known (its Bridge read runs off the request path) or cannot be resolved |
 | 21 | A person who has left keeps working credentials or an outstanding join code, and there is no way to remove them | **Fixed 2026-10-05** — admin-only removal (REST, dashboard, `firekeep-admin`) flips the member to `removed` (every service refuses their keys on the next request; no auth cache exists), deletes every credential naming them, and cancels their join codes; the owner can never be removed; restore brings back the same member with a new code (§5.17). Residuals: member-private data is retained (operator-visible as before, readable by no member) with no purge tool; a removed member's `maildex.<id>` app password stays in the vault until an operator deletes it |
 | 22 | Relay leftovers: an unused owner-member service key (`RELAY_INTERNAL_API_KEY`, `session:write`) in every `.env`; Relay's replay events unattributed (a member's own activity hidden from her); replay events kept past `RP_RETENTION_DAYS` | **Fixed 2026-10-05** — the key is no longer minted, wired or read, and `update.sh` revokes an existing `firekeep-relay` credential and removes its `.env` line; Relay stamps every event with the verified caller; cortex-beat trims the stream daily (§5.18). Residual: pre-change Relay events stay owner-only until trimmed |
+| 23 | A tricked agent reads every secret in the vault with its device's ordinary key, and nobody can tell | **Mitigated 2026-12-22** — stand-in keys, a vault password for anything that reveals or loosens, and a record of every use (§5.21). An existing install stays open until its owner closes it in the dashboard. Residuals: SSH and database secrets, mail passwords, agents on the Keep's own host |
+| 24 | The dashboard's login downloads a backup that contains the vault and its key | **Fixed 2026-12-22** once a vault password is set: those files need the vault unlocked (§5.21). Without a password it stands as before |
 
 Threat 5 deserves emphasis because it is the one the product's own design creates:
 Firekeep exists to make agents act on stored memory. Anything that can write a

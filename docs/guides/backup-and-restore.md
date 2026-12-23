@@ -68,6 +68,14 @@ firekeep backup list          # one line per backup, indexed and unindexed
   (`--dest` overrides), verifies **every** file's sha256 against the
   manifest, and keeps the last 3 pulls locally. There is no resume: a
   truncated download fails verification loudly and you pull again.
+- **With a vault password set** (`docs/THREAT-MODEL.md` §5.21), `env` and
+  `redis_data.tar.gz` need it, because together they are the vault and its key.
+  In a terminal `pull` asks for it. A scheduled pull leaves those two out, saves
+  the memories, writes `NOT-COMPLETE.txt` into the folder and says so in `status`
+  and `doctor`. The last full pull is never pruned. Run a pull by hand now and
+  then; without `env` and `redis_data` the vault and sessions cannot be restored.
+  A Keep whose agents cannot read secrets and that has no password yet gives
+  those two to nobody: set one with `deploy/firekeep-admin vault-password set`.
 - **Off-box freshness = your last pull.** `status` and the doctor row
   say when this machine last pulled. To make pulls automatic, schedule
   the one-liner your OS gives you:

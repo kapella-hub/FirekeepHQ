@@ -20,7 +20,7 @@
 | **Quality metrics** | None. | 10 auto-computed metrics per session. Trends over time. Regression detection. |
 | **Code intelligence** | Reads files sequentially. | 38 tree-sitter tools via the client-installed `firekeep-symdex` stdio server: symbol search, caller graphs, architecture maps, impact analysis. |
 | **External interop** | None. | A2A Agent Card discovery (`GET /.well-known/agent.json`) for external registries. |
-| **Secrets** | Plain text in env vars. | Fernet-encrypted vault. Store/retrieve via MCP. |
+| **Secrets** | Plain text in env vars. | Fernet-encrypted vault. Agents use web keys through stand-ins and never see the real ones. |
 | **Ambiguous requirements** | Agent guesses, or asks inline one at a time. | Decision Board (`firekeep-decision`) synthesizes clarifying questions from the whole team's memory; you answer once in your browser. |
 
 ---

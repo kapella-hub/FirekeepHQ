@@ -21,13 +21,24 @@ import fakeredis.aioredis
 import httpx
 import pytest
 import pytest_asyncio
+from cryptography.fernet import Fernet
 from fastapi import FastAPI
 
-from app.ops_backups import create_ops_backups_router
+from app.ops_backups import WITHOUT_VAULT, create_ops_backups_router
 from auth import keys
+from vault import activity, human, raw_reads
+from vault import store as vault_store
+from vault import config as vault_config
 from auth.asgi import FirekeepKeyAuthMiddleware
 
 SKIP_PREFIXES = ("/health", "/version", "/docs", "/redoc", "/openapi.json")
+
+
+@pytest.fixture(autouse=True)
+def no_vault(monkeypatch):
+    """The vault is module state; another test's leftovers must not decide these."""
+    monkeypatch.setattr(vault_store, "_redis", None)
+    monkeypatch.setattr(vault_store, "_fernet", None)
 
 
 @pytest_asyncio.fixture
@@ -410,6 +421,64 @@ class TestDownloadIsAdminOnly:
 
 
 # --- The member ceiling ------------------------------------------------------
+
+class TestTheArchiveIsTheVault:
+    """`env` holds VAULT_KEY and redis_data holds what it opens. nginx adds an admin key for anyone
+    with the dashboard's login, so once a vault password exists the admin key alone is not enough."""
+
+    @pytest_asyncio.fixture
+    async def vault(self, redis, admin_key):
+        vault_store.init_vault(redis, Fernet.generate_key().decode())
+        await human.set_from_host(redis, "correct horse battery")
+        [row] = [k for k in await keys.list_keys() if "admin" in k["scopes"]]
+        return row["credential_id"]
+
+    @pytest.mark.asyncio
+    async def test_admin_alone_gets_the_memories_but_nothing_that_opens_the_vault(self, redis, admin_key, backups_dir, vault):
+        stamp = _stamp(datetime.now(timezone.utc))
+        _make_backup(backups_dir, stamp)
+        async with _client(_app(redis)) as c:
+            h = {"X-API-Key": admin_key}
+            for name in ("manifest.json", "neo4j_data.tar.gz"):
+                assert (await c.get(f"/ops/backups/{stamp}/{name}", headers=h)).status_code == 200
+            for name in ("env", "redis_data.tar.gz", "a-file-added-later"):
+                r = await c.get(f"/ops/backups/{stamp}/{name}", headers=h)
+                assert r.status_code == 403 and r.headers["x-firekeep-vault"] == "locked", name
+                assert "VAULT_KEY" not in r.text
+
+    @pytest.mark.asyncio
+    async def test_a_person_can_download_and_it_is_recorded(self, redis, admin_key, backups_dir, vault):
+        stamp = _stamp(datetime.now(timezone.utc))
+        assert {"COMMIT", "MODE", "PREFIX"} <= WITHOUT_VAULT  # nothing secret in how it was made
+        _make_backup(backups_dir, stamp)
+        token = await human.unlock(redis, "correct horse battery", vault)
+        async with _client(_app(redis)) as c:
+            r = await c.get(f"/ops/backups/{stamp}/env", headers={"X-API-Key": admin_key, "X-Vault-Unlock": token})
+        assert r.status_code == 200 and "VAULT_KEY" in r.text
+        assert (await activity.recent(redis))[0]["what"] == "backup_downloaded"
+
+
+    @pytest.mark.asyncio
+    async def test_a_closed_vault_without_a_password_is_not_open_through_its_backup(self, redis, admin_key, backups_dir):
+        """A new install: nobody can reveal anything yet, so nobody can download it either."""
+        vault_store.init_vault(redis, Fernet.generate_key().decode())
+        stamp = _stamp(datetime.now(timezone.utc))
+        _make_backup(backups_dir, stamp)
+        async with _client(_app(redis)) as c:
+            r = await c.get(f"/ops/backups/{stamp}/env", headers={"X-API-Key": admin_key})
+            assert r.status_code == 409 and "VAULT_KEY" not in r.text
+            await raw_reads.put(redis, closed=False)  # an install from before, not switched over
+            assert (await c.get(f"/ops/backups/{stamp}/env", headers={"X-API-Key": admin_key})).status_code == 200
+
+    @pytest.mark.asyncio
+    async def test_a_vault_that_did_not_start_keeps_its_backup_shut(self, redis, admin_key, backups_dir, monkeypatch):
+        monkeypatch.setattr(vault_config, "_settings", vault_config.VaultSettings(KEY=Fernet.generate_key().decode()))
+        stamp = _stamp(datetime.now(timezone.utc))
+        _make_backup(backups_dir, stamp)
+        async with _client(_app(redis)) as c:
+            r = await c.get(f"/ops/backups/{stamp}/env", headers={"X-API-Key": admin_key})
+        assert r.status_code == 503 and "VAULT_KEY" not in r.text
+
 
 def test_no_backup_scope_exists():
     """No `backup:*` scope may ever be added to SCOPES.

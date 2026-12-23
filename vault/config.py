@@ -10,6 +10,8 @@ class VaultSettings(BaseSettings):
     ENABLED: bool = True
     KEY: str = ""
     REDIS_URL: str = "redis://localhost:6379/7"
+    # Largest request the exchange (/out/*) passes on to a service.
+    OUT_MAX_BODY_BYTES: int = 50 * 1024 * 1024
 
     model_config = {"env_prefix": "VAULT_", "env_file": ".env", "extra": "ignore"}
 

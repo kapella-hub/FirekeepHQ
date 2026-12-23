@@ -59,8 +59,8 @@ def test_members_can_be_removed_with_a_confirm_and_restored():
     assert "onclick=\"removeMember(" in load and "onclick=\"restoreMember(" in load
     assert "badge-red" in load
     # Only the id is interpolated into the handler, never the free-text label.
-    assert "removeMember(\\'' + esc(r.member_id) + '\\')" in load
-    assert "esc(r.label || r.member_id) + '\\')" not in load
+    assert "removeMember(\\'' + escJs(r.member_id) + '\\')" in load
+    assert "(r.label || r.member_id) + '\\')" not in load
 
 
 def test_no_licence_or_entitlement_ui_remains():

@@ -8,6 +8,7 @@ from unittest.mock import patch
 from cryptography.fernet import Fernet
 from httpx import ASGITransport, AsyncClient
 
+from vault import raw_reads
 from vault.config import VaultSettings, generate_vault_key
 from vault.store import (
     _validate_key_name,
@@ -255,6 +256,9 @@ class TestVaultRouter:
 
     @pytest.mark.asyncio
     async def test_store_and_get(self):
+        # An install from before stand-in keys: raw reads stay open until its owner closes them.
+        # Everything else about raw reads is in test_vault_protection.py.
+        await raw_reads.put(self.redis, closed=False)
         transport = ASGITransport(app=self.app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             resp = await client.post("/vault/secrets", json={

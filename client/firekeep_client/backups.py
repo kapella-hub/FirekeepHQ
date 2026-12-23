@@ -42,13 +42,16 @@ from pathlib import Path
 from urllib.parse import quote, urlparse
 
 from firekeep_client import resolver
-from firekeep_client.transport import DEFAULT_FILE_TIMEOUT, TransportError, get_file, get_json
+from firekeep_client.transport import DEFAULT_FILE_TIMEOUT, TransportError, get_file, get_json, post_json
 
 SECTION = "backup"
 KEY_OPTION = "admin_key"
 PULL_STATE_NAME = "backups-pull.json"
 STATUS_PATH = "/ops/backups"
 MANIFEST_NAME = "manifest.json"
+LEFT_OUT_NAME = "NOT-COMPLETE.txt"
+# Without these two the vault, the sessions and the server's settings cannot be brought back.
+NEEDED = ("env", "redis_data.tar.gz")
 PULL_PREFIX = "firekeep-backup-"
 KEEP_LOCAL_PULLS = 3
 DEFAULT_DEST_NAME = "FirekeepBackups"
@@ -140,12 +143,16 @@ def read_pull_state() -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def write_pull_state(stamp: str, path: Path) -> None:
+def write_pull_state(stamp: str, path: Path, left_out: list[str] | tuple[str, ...] = ()) -> None:
     record = {
         "stamp": stamp,
         "path": str(Path(path)),
         "at": datetime.now(timezone.utc).isoformat(),
     }
+    if left_out:
+        before = read_pull_state()
+        full = before.get("full") if "left_out" in before else before
+        record.update(left_out=list(left_out), full=full or {})
     target = pull_state_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     temp_name = ""
@@ -200,7 +207,12 @@ def _last_pull_phrase() -> str:
     if not stamp:
         return "never"
     when = _age_of(at)
-    return f"{stamp} ({humanize_age(when)})" if when is not None else stamp
+    phrase = f"{stamp} ({humanize_age(when)})" if when is not None else stamp
+    if state.get("left_out"):
+        full = state.get("full") or {}
+        age = _age_of(str(full.get("at") or ""))
+        phrase += f", without the vault; last full pull {humanize_age(age) if age is not None else 'never'}"
+    return phrase
 
 
 def _age_of(iso: str) -> float | None:
@@ -472,7 +484,10 @@ def action_pull(args) -> int:
     try:
         target.mkdir(parents=True, exist_ok=True)
         manifest = _fetch_manifest(ep, stamp, target, headers)
-        _pull_files(ep, stamp, target, headers, manifest)
+        left_out = _pull_files(ep, stamp, target, headers, manifest, *_vault_unlocker(ep, headers))
+        names = {entry.get("name") for entry in manifest["files"]}
+        absent = [name for name in NEEDED if name not in names]
+        _mark_left_out(target, left_out + absent)
     except BackupError as exc:
         print(f"firekeep backup pull: {exc}", file=sys.stderr)
         return 1
@@ -480,9 +495,17 @@ def action_pull(args) -> int:
         print(f"firekeep backup pull: {exc}", file=sys.stderr)
         return 1
 
-    write_pull_state(stamp, target)
+    write_pull_state(stamp, target, left_out + absent)
     print(f"firekeep backup pull: verified into {target}")
-    if manifest.get("sensitive", True):
+    if left_out:
+        print(f"firekeep backup pull: left out {', '.join(left_out)} — they open the vault, so they need its "
+              "password. Your memories are saved. Run `firekeep backup pull` in a terminal now and then for a full "
+              "copy. If no password was ever set, set one on the server first: "
+              "deploy/firekeep-admin vault-password set")
+    if absent:
+        print(f"firekeep backup pull: WARNING — the server's own backup has no {' and no '.join(absent)}, so this "
+              "copy cannot bring back the vault. Check the nightly backup on the server.", file=sys.stderr)
+    if not left_out and not absent and manifest.get("sensitive", True):
         print("firekeep backup pull: this archive contains the server's .env "
               "(VAULT_KEY included) — treat it as a secret, not a file share.")
     pruned = prune_local_pulls(dest_root)
@@ -512,7 +535,56 @@ def _fetch_manifest(ep, stamp: str, target: Path, headers: dict) -> dict:
     return manifest
 
 
-def _pull_files(ep, stamp: str, target: Path, headers: dict, manifest: dict) -> None:
+def _vault_unlocker(ep, headers: dict):
+    """Unlock the vault for this pull, when it has a password. Returns (unlock again, leave out).
+
+    Part of the archive is the vault and the key that opens it, so once a vault password is set the
+    server wants a person for those files. With nobody at a terminal they are left out and the rest is
+    pulled: a schedule that saves the memories every night is worth more than one that fails.
+
+    An unlock lasts ten minutes and a pull can take longer; the password stays in this process until
+    the pull is done, and nowhere else. It is deliberately not accepted from a flag or the environment:
+    stored next to the admin key it would protect nothing."""
+    try:
+        status = get_json(f"{ep.rest_base}/vault/status", headers=headers, verify=ep.verify)
+    except TransportError:
+        return None, False  # an older server, or no vault; the files themselves will say if they are refused
+    if not isinstance(status, dict):
+        return None, False
+    if not status.get("password_set"):
+        # A closed vault without a password gives nothing to anyone yet, its backup included.
+        return None, bool(status.get("raw_reads_closed"))
+    if not sys.stdin.isatty():
+        return None, True
+    password = getpass.getpass("Vault password: ")
+
+    def unlock() -> None:
+        try:
+            answer = post_json(f"{ep.rest_base}/vault/unlock", {"password": password}, headers=headers,
+                               verify=ep.verify)
+        except TransportError as exc:
+            why = {403: "wrong vault password", 429: "too many wrong vault passwords; try again in 15 minutes"}
+            raise BackupError(why.get(exc.status, f"the vault could not be unlocked — {exc}")) from exc
+        headers["X-Vault-Unlock"] = str(answer["token"])
+
+    unlock()
+    return unlock, False
+
+
+def _mark_left_out(target: Path, left_out: list[str]) -> None:
+    """Say so inside the folder too: it is what a person finds on the day they need it."""
+    note = target / LEFT_OUT_NAME
+    if left_out:
+        note.write_text("This copy is not complete. It cannot bring back the vault, because it lacks:\n"
+                        + "".join(f"  {name}\n" for name in left_out), encoding="utf-8")
+    else:
+        note.unlink(missing_ok=True)
+
+
+def _pull_files(ep, stamp: str, target: Path, headers: dict, manifest: dict, unlock=None,
+                leave_out: bool = False) -> list[str]:
+    """Fetch and verify every file. Returns the names the vault password kept back."""
+    left_out: list[str] = []
     for entry in manifest["files"]:
         if not isinstance(entry, dict):
             raise BackupError(f"{MANIFEST_NAME} for {stamp} has a malformed file entry")
@@ -524,10 +596,25 @@ def _pull_files(ep, stamp: str, target: Path, headers: dict, manifest: dict) -> 
             raise BackupError(f"{name} has no sha256 in the manifest — refusing to "
                               "download what cannot be verified")
         path = target / name
+
+        def fetch(name=name, path=path) -> int:
+            return get_file(_artifact_url(ep, stamp, name), path, headers=headers, verify=ep.verify,
+                            timeout=DEFAULT_FILE_TIMEOUT)
+
         try:
-            written = get_file(_artifact_url(ep, stamp, name), path,
-                               headers=headers, verify=ep.verify,
-                               timeout=DEFAULT_FILE_TIMEOUT)
+            try:
+                written = fetch()
+            except TransportError as exc:
+                if exc.status in (403, 409) and leave_out:
+                    if path.exists() and _sha256(path) == expected:
+                        continue  # a person already pulled this one
+                    left_out.append(name)
+                    print(f"  {name:<24} left out (opens the vault)")
+                    continue
+                if exc.status != 403 or unlock is None:
+                    raise
+                unlock()  # the ten minutes ran out during the file before this one
+                written = fetch()
         except TransportError as exc:
             raise BackupError(f"could not fetch {name} — {exc}") from exc
         actual = _sha256(path)
@@ -544,6 +631,18 @@ def _pull_files(ep, stamp: str, target: Path, headers: dict, manifest: dict) -> 
                 f"{actual[:16]}…) — the download was corrupt or truncated. It has been "
                 "deleted; re-run `firekeep backup pull` (there is no resume).")
         print(f"  {name:<24} ok  {humanize_bytes(written)}")
+    return left_out
+
+
+def _has_everything(pull: Path) -> bool:
+    """Judged by the files themselves. A pull that failed half-way leaves a folder that looks like any other,
+    and taking it for the full copy would let the real one be deleted."""
+    try:
+        files = json.loads((pull / MANIFEST_NAME).read_text(encoding="utf-8"))["files"]
+        names = [*NEEDED, *(_safe_name(entry["name"]) for entry in files)]
+        return all((pull / name).is_file() for name in names)
+    except (OSError, ValueError, KeyError, TypeError, BackupError):
+        return False
 
 
 def prune_local_pulls(dest_root: Path) -> list[str]:
@@ -562,7 +661,11 @@ def prune_local_pulls(dest_root: Path) -> list[str]:
     except OSError:
         return []
     removed: list[str] = []
+    # A week of unattended pulls must not push out the last one that has the vault in it.
+    full = [p for p in pulls if _has_everything(p)][-1:]
     for path in pulls[:max(0, len(pulls) - KEEP_LOCAL_PULLS)]:
+        if path in full:
+            continue
         try:
             shutil.rmtree(path)
             removed.append(path.name)
@@ -583,6 +686,9 @@ def action_restore(args) -> int:
         host = "YOUR-SERVER"
 
     state = read_pull_state()
+    newest = state
+    if state.get("left_out") and (state.get("full") or {}).get("path"):
+        state = state["full"]
     local = Path(state["path"]) if state.get("path") else None
     stamp = str(state.get("stamp") or "<stamp>")
     remote = f"/tmp/{pull_dir_name(stamp)}"
@@ -592,6 +698,11 @@ def action_restore(args) -> int:
 
     if local is not None and local.exists():
         print(f"You have a verified local pull: {local}\n")
+        if state is not newest:
+            print(f"  A newer one, {newest['path']}, has the latest memories but not the vault.\n")
+        elif state.get("left_out"):
+            print(f"  It does NOT contain {', '.join(state['left_out'])}: the vault, sessions and server\n"
+                  "  settings cannot be restored from it.\n")
         print("  1. Copy it to the server")
         print(f'       scp -r "{local}" root@{host}:{remote}')
     else:

@@ -446,6 +446,27 @@ button.btn-outline:hover { border-color: var(--accent); color: var(--accent); ba
 .vault-reveal-row td { background: var(--bg-deep); }
 .vault-reveal-value { font-family: var(--font-mono); font-size: 12px; color: var(--accent); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-all; max-height: 200px; overflow-y: auto; padding: 8px 10px; border: 1px solid var(--accent); border-radius: var(--radius-sm); margin-bottom: 8px; user-select: all; }
 .vault-reveal-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.vault-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.vault-actions .btn { padding: 3px 10px; font-size: 11px; }
+.vault-actions .btn-danger { border-color: var(--red); color: var(--red); }
+.vault-desc { display: block; color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.vault-hint { color: var(--text-secondary); font-size: 12px; margin: 6px 0 0; }
+.vault-problem { color: var(--red); font-size: 13px; margin-top: 12px; }
+.vault-problem:empty { display: none; }
+.vault-notice { border: 1px solid var(--border); border-left: 3px solid var(--amber); background: var(--surface); border-radius: var(--radius-sm); padding: 14px 16px; margin-bottom: 16px; display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.vault-notice > div { flex: 1 1 380px; min-width: 0; }
+.vault-notice code, .vault-long code { font-family: var(--font-mono); font-size: 12px; color: var(--text); background: var(--bg-deep); padding: 2px 6px; border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+.vault-claim { border-left: 3px solid var(--amber); padding: 6px 12px; margin-bottom: 16px; color: var(--text-secondary); font-size: 13px; overflow-wrap: anywhere; }
+.vault-uses { border: 0; margin-bottom: 18px; display: grid; gap: 8px; }
+.vault-uses legend { font-weight: 600; margin-bottom: 8px; }
+.vault-uses label { display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 14px; cursor: pointer; }
+.vault-uses label:has(input:checked) { border-color: var(--accent); background: var(--accent-glow); }
+.vault-uses input, .vault-check input { accent-color: var(--accent); margin-top: 4px; }
+.vault-uses small { display: block; color: var(--text-secondary); font-size: 12px; }
+.vault-more { margin-bottom: 14px; }
+.vault-more summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; margin-bottom: 10px; }
+.vault-check { display: flex; gap: 10px; margin-bottom: 8px; font-size: 13px; cursor: pointer; }
+.vault-long { display: grid; gap: 10px; }
 
 /* Spinner */
 .spinner { display: flex; align-items: center; justify-content: center; padding: 40px; color: var(--text-dim); font-size: 13px; gap: 12px; }
@@ -554,6 +575,7 @@ button.btn-outline:hover { border-color: var(--accent); color: var(--accent); ba
 
 /* Modal */
 .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.7); backdrop-filter: blur(8px); z-index: 50; display: none; align-items: center; justify-content: center; }
+#vaultUnlockModal { z-index: 60; } /* another window can be what asks for the password */
 .modal-backdrop.open { display: flex; animation: fadeIn 0.15s ease-out; }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 .modal { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); width: 90%; max-width: 720px; max-height: 85vh; overflow-y: auto; padding: 28px; box-shadow: var(--shadow-lg); animation: modalSlide 0.2s ease-out; }
@@ -1350,19 +1372,23 @@ button.btn-outline:hover { border-color: var(--accent); color: var(--accent); ba
 
         <!-- VAULT -->
         <section class="tab-panel" id="panel-vault">
-            <div class="flex-between mb-24">
-                <div><h1 class="page-title">Vault</h1><p class="page-subtitle">Encrypted secret storage</p></div>
+            <div class="flex-between mb-24" style="flex-wrap:wrap;gap:12px">
+                <div><h1 class="page-title">Vault</h1><p class="page-subtitle">Secrets your agents can use without seeing them</p></div>
                 <div style="display:flex;gap:8px;align-items:center">
                     <span id="vaultStatusBadge"></span>
+                    <button class="btn btn-sm btn-outline" id="btnVaultLock" hidden></button>
                     <button class="btn btn-sm btn-outline" id="btnRefreshVault">Refresh</button>
                 </div>
             </div>
 
+            <div id="vaultNotices"></div>
+            <div id="vaultRequests"></div>
+
             <div class="two-col section vault-layout">
                 <div>
-                    <div class="card-header">Stored Secrets <span data-freshness="vault" class="freshness"></span></div>
+                    <div class="card-header">Stored secrets <span data-freshness="vault" class="freshness"></span></div>
                     <div class="search-bar" style="gap:8px;margin-bottom:8px;align-items:center">
-                        <input type="search" id="vaultSearch" placeholder="Filter by key, category, description or tag…" autocomplete="off" aria-label="Filter secrets" style="flex:1;min-width:0">
+                        <input type="search" id="vaultSearch" placeholder="Filter by name, category, description or tag…" autocomplete="off" aria-label="Filter secrets" style="flex:1;min-width:0">
                         <span id="vaultSearchCount" class="text-dim" style="font-size:12px;white-space:nowrap"></span>
                     </div>
                     <div class="card card-padded" id="vaultSecretsList" style="max-height:600px;overflow-y:auto;overflow-x:auto">
@@ -1370,22 +1396,30 @@ button.btn-outline:hover { border-color: var(--accent); color: var(--accent); ba
                     </div>
                 </div>
                 <div>
-                    <div class="card-header">Store New Secret</div>
+                    <div class="card-header">Add a secret</div>
                     <div class="card card-padded">
-                        <form id="vaultStoreForm">
-                            <div class="form-row">
-                                <div class="form-group"><label>Key</label><input type="text" id="vaultKey" placeholder="e.g., OPENAI_API_KEY" required></div>
-                                <div class="form-group"><label>Value</label><input type="password" id="vaultValue" placeholder="Secret value" required></div>
-                            </div>
-                            <div class="form-group"><label>Description</label><input type="text" id="vaultDescription" placeholder="What is this secret for?"></div>
-                            <div class="form-row">
-                                <div class="form-group"><label>Category</label><input type="text" id="vaultCategory" placeholder="e.g., api-keys, credentials, tokens"></div>
-                                <div class="form-group"><label>Tags (comma-separated)</label><input type="text" id="vaultTags" placeholder="e.g., openai, production"></div>
-                            </div>
+                        <form id="vaultStoreForm" autocomplete="off">
+                            <div class="form-group"><label for="vaultKey">Name</label><input type="text" id="vaultKey" placeholder="openai-key" required></div>
+                            <div class="form-group"><label for="vaultValue">Value</label><input type="password" id="vaultValue" autocomplete="new-password" required></div>
+                            <div class="form-group"><label for="vaultDescription">What is it for?</label><input type="text" id="vaultDescription"></div>
+                            <details class="vault-more"><summary>Category and tags</summary>
+                                <div class="form-group"><label for="vaultCategory">Category</label><input type="text" id="vaultCategory" placeholder="api-keys"></div>
+                                <div class="form-group"><label for="vaultTags">Tags, separated by commas</label><input type="text" id="vaultTags" placeholder="openai, production"></div>
+                            </details>
+                            <p class="vault-hint">It is stored locked. Next you choose where agents may use it.</p>
                             <div class="form-actions"><button type="submit" class="btn btn-sm">Store</button></div>
                         </form>
                     </div>
                 </div>
+            </div>
+
+            <div class="section">
+                <div class="card-header">Stand-in keys in use</div>
+                <div class="card card-padded" id="vaultStandins" style="overflow-x:auto"></div>
+            </div>
+            <div class="section">
+                <div class="card-header">Recent activity</div>
+                <div class="card card-padded" id="vaultActivity" style="max-height:420px;overflow:auto"></div>
             </div>
         </section>
         <!-- POLICY -->
@@ -1596,6 +1630,72 @@ button.btn-outline:hover { border-color: var(--accent); color: var(--accent); ba
     </main>
 </div>
 
+<!-- Vault: password -->
+<div class="modal-backdrop" id="vaultUnlockModal" role="dialog" aria-modal="true" aria-labelledby="vaultUnlockTitle">
+    <div class="modal" style="max-width:420px">
+        <div class="modal-title"><span id="vaultUnlockTitle">Unlock the vault</span><button type="button" class="modal-close" data-close aria-label="Close">&times;</button></div>
+        <form id="vaultUnlockForm" autocomplete="off">
+            <div class="form-group"><label for="vaultPassword">Vault password</label><input type="password" id="vaultPassword" autocomplete="off" required></div>
+            <p class="vault-hint">It stays unlocked for ten minutes, in this window only.</p>
+            <p class="vault-problem" id="vaultUnlockProblem" role="alert"></p>
+            <div class="form-actions"><button type="submit" class="btn btn-sm">Unlock</button></div>
+        </form>
+    </div>
+</div>
+
+<!-- Vault: what one secret may be used for -->
+<div class="modal-backdrop" id="vaultSetupModal" role="dialog" aria-modal="true" aria-labelledby="vaultSetupTitle">
+    <div class="modal" style="max-width:620px">
+        <div class="modal-title"><span id="vaultSetupTitle"></span><button type="button" class="modal-close" data-close aria-label="Close">&times;</button></div>
+        <form id="vaultSetupForm" autocomplete="off">
+            <p class="vault-claim" id="vaultSetupClaim" hidden></p>
+            <fieldset class="vault-uses"><legend>What do agents get?</legend>
+                <label><input type="radio" name="vaultUse" value="web" checked><span><strong>A stand-in key</strong><small>For a service with a web address. Agents can use it and never see the real key.</small></span></label>
+                <label><input type="radio" name="vaultUse" value="locked"><span><strong>Nothing</strong><small>Locked. No agent can use it or read it.</small></span></label>
+                <label><input type="radio" name="vaultUse" value="raw"><span><strong>The real value</strong><small>For what a stand-in cannot replace yet, such as a database or SSH password. Every connected device can read it.</small></span></label>
+            </fieldset>
+            <div id="vaultWebFields">
+                <div class="form-group"><label for="vaultPreset">Service</label><select id="vaultPreset"></select></div>
+                <div class="form-group"><label for="vaultHosts">Websites it may be sent to</label><input type="text" id="vaultHosts" placeholder="api.example.com"><p class="vault-hint">Separate several with commas. Check the spelling: the real key is sent there.</p></div>
+                <details class="vault-more" id="vaultSlotDetails"><summary>How the service takes the key</summary>
+                    <div class="form-group"><label for="vaultSlotKind">Way</label><select id="vaultSlotKind"><option value="header">In a header</option><option value="basic">As the password of a login</option></select></div>
+                    <div class="form-row" id="vaultSlotHeader">
+                        <div class="form-group"><label for="vaultHeader">Header</label><input type="text" id="vaultHeader"></div>
+                        <div class="form-group"><label for="vaultPrefix">Text before the key</label><input type="text" id="vaultPrefix"></div>
+                    </div>
+                    <div class="form-group" id="vaultSlotBasic"><label for="vaultUsername">Login name</label><input type="text" id="vaultUsername"></div>
+                </details>
+                <details class="vault-more" id="vaultLimitDetails"><summary>Limits</summary>
+                    <div class="form-group"><label for="vaultPerHour">Most requests an hour</label><input type="text" inputmode="numeric" id="vaultPerHour"></div>
+                    <div class="form-group"><label for="vaultBlock">Not allowed</label><textarea id="vaultBlock" placeholder="POST /v1/keys&#10;* /v1/billing"></textarea><p class="vault-hint">One per line: a method, or * for any, then the start of the address.</p></div>
+                    <div class="form-group"><label for="vaultAllow">Only allowed</label><textarea id="vaultAllow" placeholder="POST /v1/chat"></textarea><p class="vault-hint">Leave empty to allow everything else.</p></div>
+                    <label class="vault-check"><input type="checkbox" id="vaultInternal"> It is on our own network</label>
+                    <label class="vault-check"><input type="checkbox" id="vaultPlainHttp"> It has no https</label>
+                </details>
+            </div>
+            <p class="vault-problem" id="vaultSetupProblem" role="alert"></p>
+            <div class="form-actions"><button type="button" class="btn btn-sm btn-outline" data-close>Cancel</button><button type="submit" class="btn btn-sm">Save</button></div>
+        </form>
+    </div>
+</div>
+
+<!-- Vault: a stand-in that lasts -->
+<div class="modal-backdrop" id="vaultLongModal" role="dialog" aria-modal="true" aria-labelledby="vaultLongTitle">
+    <div class="modal" style="max-width:560px">
+        <div class="modal-title"><span id="vaultLongTitle"></span><button type="button" class="modal-close" data-close aria-label="Close">&times;</button></div>
+        <form id="vaultLongForm" autocomplete="off">
+            <p class="vault-hint">For a program that keeps running, such as one that reads its key from a file. Agents fetch their own and do not need this.</p>
+            <div class="form-row">
+                <div class="form-group"><label for="vaultLongDevice">Device that will use it</label><select id="vaultLongDevice"></select></div>
+                <div class="form-group"><label for="vaultLongDays">Days</label><input type="text" inputmode="numeric" id="vaultLongDays" value="30"></div>
+            </div>
+            <p class="vault-problem" id="vaultLongProblem" role="alert"></p>
+            <div class="form-actions"><button type="submit" class="btn btn-sm">Make stand-in key</button></div>
+        </form>
+        <div id="vaultLongResult" hidden></div>
+    </div>
+</div>
+
 <!-- Settings Modal -->
 <div class="modal-backdrop" id="settingsModal">
     <div class="modal" style="max-width:700px">
@@ -1686,7 +1786,13 @@ function toast(msg, type) {
     setTimeout(function() { el.style.opacity = '0'; el.style.transition = 'opacity 0.3s'; setTimeout(function() { el.remove(); }, 300); }, 3500);
 }
 
-function esc(s) { if (s == null) return ''; var d = document.createElement('div'); d.textContent = String(s); return d.innerHTML; }
+// innerHTML escapes < > & but not quotes, and many callers put the result inside an attribute, where a
+// quote ends the attribute and what follows becomes markup.
+function esc(s) { if (s == null) return ''; var d = document.createElement('div'); d.textContent = String(s); return d.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+
+// For text inside a quoted argument of an onclick="...": the browser turns &#39; back into a quote BEFORE it
+// runs the script, so esc() alone would let the text end the argument and add code of its own.
+function escJs(s) { return esc(String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r|\n/g, ' ')); }
 
 function toMs(ts) {
     if (!ts) return 0;
@@ -2003,7 +2109,7 @@ function loadPatterns() {
             }
             h += '<div style="display:flex;align-items:center;justify-content:space-between">';
             h += '<div style="font-size:11px;color:var(--text-dim)">';
-            h += '<span>' + (p.evidence_count || 0) + ' sessions</span>';
+            h += '<span>' + esc(p.evidence_count || 0) + ' sessions</span>';
             if (p.lift != null) h += '<span style="margin-left:12px">Lift: ' + (p.lift > 0 ? '+' : '') + Math.round(p.lift * 100) + '%</span>';
             if (p.baseline_rate != null && p.pattern_rate != null) {
                 h += '<span style="margin-left:12px">' + Math.round(p.baseline_rate * 100) + '% &rarr; ' + Math.round(p.pattern_rate * 100) + '%</span>';
@@ -2011,9 +2117,9 @@ function loadPatterns() {
             h += '</div>';
             // Quarantine / Unquarantine button
             if (stage === 'quarantined') {
-                h += '<button class="btn btn-sm btn-outline" style="color:var(--green);border-color:var(--green);padding:3px 10px;font-size:11px" onclick="unquarantinePattern(\'' + esc(p.id) + '\')">Unquarantine</button>';
+                h += '<button class="btn btn-sm btn-outline" style="color:var(--green);border-color:var(--green);padding:3px 10px;font-size:11px" onclick="unquarantinePattern(\'' + escJs(p.id) + '\')">Unquarantine</button>';
             } else {
-                h += '<button class="btn btn-sm btn-outline" style="color:var(--red);border-color:var(--red);padding:3px 10px;font-size:11px" onclick="quarantinePattern(\'' + esc(p.id) + '\')">Quarantine</button>';
+                h += '<button class="btn btn-sm btn-outline" style="color:var(--red);border-color:var(--red);padding:3px 10px;font-size:11px" onclick="quarantinePattern(\'' + escJs(p.id) + '\')">Quarantine</button>';
             }
             h += '</div>';
             h += '</div>';
@@ -2149,7 +2255,7 @@ function loadDatasets() {
                 return ms.success_rate != null ? Math.round(ms.success_rate * 100) + '%' : '-';
             }},
             { label: '', align: 'right', render: function(r) {
-                return '<button class="btn btn-sm btn-outline" onclick="deleteDataset(\'' + esc(r.id) + '\')">Delete</button>';
+                return '<button class="btn btn-sm btn-outline" onclick="deleteDataset(\'' + escJs(r.id) + '\')">Delete</button>';
             }}
         ], datasets, { empty: 'No datasets' });
     }).catch(function(e) {
@@ -2230,7 +2336,7 @@ function loadExperiments() {
             }},
             { label: '', align: 'right', render: function(r) {
                 if (r.status === 'running') {
-                    return '<button class="btn btn-sm btn-outline" onclick="concludeExperiment(\'' + esc(r.id) + '\')">Conclude</button>';
+                    return '<button class="btn btn-sm btn-outline" onclick="concludeExperiment(\'' + escJs(r.id) + '\')">Conclude</button>';
                 }
                 return '';
             }}
@@ -2396,10 +2502,10 @@ function updateHeroSummary() {
     var mems = v('statMemories'), events = v('statEvents'), sessions = v('statSessions');
     var online = (window._onlineAgents != null) ? window._onlineAgents : null;
     var parts = [];
-    if (online != null) parts.push('<b>' + online + '</b> ' + (online === 1 ? 'agent' : 'agents') + ' online');
-    else if (sessions) parts.push('<b>' + sessions + '</b> active ' + (sessions === '1' ? 'session' : 'sessions'));
-    if (mems) parts.push('<span class="hs-accent">' + _commafy(mems) + '</span> memories held');
-    if (events) parts.push('<b>' + _commafy(events) + '</b> signals observed');
+    if (online != null) parts.push('<b>' + esc(online) + '</b> ' + (online === 1 ? 'agent' : 'agents') + ' online');
+    else if (sessions) parts.push('<b>' + esc(sessions) + '</b> active ' + (sessions === '1' ? 'session' : 'sessions'));
+    if (mems) parts.push('<span class="hs-accent">' + esc(_commafy(mems)) + '</span> memories held');
+    if (events) parts.push('<b>' + esc(_commafy(events)) + '</b> signals observed');
     elm.innerHTML = parts.length ? parts.join('&nbsp;&nbsp;·&nbsp;&nbsp;') : 'No data yet — start an agent session to populate this.';
 }
 
@@ -3220,7 +3326,7 @@ function renderRecallCard(s, globalScore) {
     // Extra metadata: access count, contributor, project
     var metaExtra = '';
     if (s.metadata && s.metadata.access_count) {
-        metaExtra += '<span style="color:var(--amber);margin-left:8px">&#8593; ' + s.metadata.access_count + ' hits</span>';
+        metaExtra += '<span style="color:var(--amber);margin-left:8px">&#8593; ' + esc(s.metadata.access_count) + ' hits</span>';
     }
     if (s.metadata && s.metadata.agent_id) {
         metaExtra += '<span style="color:#a29bfe;margin-left:8px">' + esc(s.metadata.agent_id) + '</span>';
@@ -3834,9 +3940,9 @@ function loadRelayOverview() {
         // Overview stats
         var ov = $('relayOverview');
         ov.innerHTML = '<div class="card health-card" id="relayTaskStat"><div class="stat-mini" style="text-align:center;width:100%"><div class="stat-value">...</div><div class="stat-label">Tasks</div></div></div>'
-            + '<div class="card health-card' + (channels.length ? ' is-up' : '') + '"><div class="stat-mini" style="text-align:center;width:100%"><div class="stat-value">' + (st.channel_count || channels.length || 0) + '</div><div class="stat-label">Channels</div></div></div>'
-            + '<div class="card health-card is-up"><div class="stat-mini" style="text-align:center;width:100%"><div class="stat-value">' + (st.bulletin_count || 0) + '</div><div class="stat-label">Bulletins</div></div></div>'
-            + '<div class="card health-card' + (claims.length ? ' is-up' : '') + '"><div class="stat-mini" style="text-align:center;width:100%"><div class="stat-value">' + (st.active_claims || claims.length || 0) + '</div><div class="stat-label">Claims</div></div></div>';
+            + '<div class="card health-card' + (channels.length ? ' is-up' : '') + '"><div class="stat-mini" style="text-align:center;width:100%"><div class="stat-value">' + esc(st.channel_count || channels.length || 0) + '</div><div class="stat-label">Channels</div></div></div>'
+            + '<div class="card health-card is-up"><div class="stat-mini" style="text-align:center;width:100%"><div class="stat-value">' + esc(st.bulletin_count || 0) + '</div><div class="stat-label">Bulletins</div></div></div>'
+            + '<div class="card health-card' + (claims.length ? ' is-up' : '') + '"><div class="stat-mini" style="text-align:center;width:100%"><div class="stat-value">' + esc(st.active_claims || claims.length || 0) + '</div><div class="stat-label">Claims</div></div></div>';
 
         // Channels section
         var cc = $('relayChannels');
@@ -3849,10 +3955,10 @@ function loadRelayOverview() {
                 h += '<div class="card" style="padding:12px;margin-bottom:8px">';
                 h += '<div style="display:flex;justify-content:space-between;align-items:center">';
                 h += '<span class="font-mono" style="font-size:13px;font-weight:600">#' + esc(name) + '</span>';
-                h += '<button class="btn btn-sm btn-outline" style="font-size:11px;padding:2px 8px" onclick="loadChannelMessages(\'' + esc(name) + '\')">View Messages</button>';
+                h += '<button class="btn btn-sm btn-outline" style="font-size:11px;padding:2px 8px" onclick="loadChannelMessages(\'' + escJs(name) + '\')">View Messages</button>';
                 h += '</div>';
                 if (typeof ch === 'object' && ch.subscriber_count != null) {
-                    h += '<div class="text-dim" style="font-size:11px;margin-top:4px">' + ch.subscriber_count + ' subscriber(s)</div>';
+                    h += '<div class="text-dim" style="font-size:11px;margin-top:4px">' + esc(ch.subscriber_count) + ' subscriber(s)</div>';
                 }
                 h += '</div>';
             });
@@ -4294,8 +4400,8 @@ function loadWebhooks() {
             h += '</div>';
             h += '</div>';
             h += '<div style="display:flex;gap:6px;flex-shrink:0">';
-            h += '<button class="btn btn-sm btn-outline" style="font-size:10px;padding:2px 6px" onclick="testWebhook(\'' + esc(wh.id) + '\')">Test</button>';
-            h += '<button class="btn btn-sm btn-outline" style="font-size:10px;padding:2px 6px;color:var(--red)" onclick="deleteWebhook(\'' + esc(wh.id) + '\')">Delete</button>';
+            h += '<button class="btn btn-sm btn-outline" style="font-size:10px;padding:2px 6px" onclick="testWebhook(\'' + escJs(wh.id) + '\')">Test</button>';
+            h += '<button class="btn btn-sm btn-outline" style="font-size:10px;padding:2px 6px;color:var(--red)" onclick="deleteWebhook(\'' + escJs(wh.id) + '\')">Delete</button>';
             h += '</div>';
             h += '</div>';
         });
@@ -4412,7 +4518,7 @@ function loadReplayTimeline() {
         h += '</div>';
         if (data.event_type_counts) {
             h += '<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">';
-            Object.keys(data.event_type_counts).forEach(function(k) { h += '<span class="tag">' + k + ': ' + data.event_type_counts[k] + '</span>'; });
+            Object.keys(data.event_type_counts).forEach(function(k) { h += '<span class="tag">' + esc(k) + ': ' + esc(data.event_type_counts[k]) + '</span>'; });
             h += '</div>';
         }
         $('replaySummary').innerHTML = h;
@@ -4429,15 +4535,15 @@ function loadReplayTimeline() {
             var outcomeClass = ev.outcome === 'failure' ? ' class="text-red"' : (ev.outcome === 'success' ? ' class="text-green"' : '');
             var detail = '';
             var p = ev.payload || {};
-            if (p.query) detail = 'query: ' + p.query.substring(0,60);
+            if (p.query) detail = 'query: ' + String(p.query).substring(0,60);
             else if (p.category) detail = p.category + (p.key ? ':' + p.key : '');
             else if (p.source) detail = p.source;
             else if (p.resource_id) detail = p.resource_id;
-            else if (p.action_summary) detail = p.action_summary.substring(0,60);
-            else if (p.goal) detail = p.goal.substring(0,60);
+            else if (p.action_summary) detail = String(p.action_summary).substring(0,60);
+            else if (p.goal) detail = String(p.goal).substring(0,60);
             if (ev.outcome === 'failure') failures.push(ev);
-            h += '<tr><td class="font-mono text-dim">' + ts + '</td><td><span class="tag">' + ev.event_type + '</span></td>';
-            h += '<td' + outcomeClass + '>' + (ev.outcome||'-') + '</td><td class="text-secondary">' + detail + '</td>';
+            h += '<tr><td class="font-mono text-dim">' + esc(ts) + '</td><td><span class="tag">' + esc(ev.event_type) + '</span></td>';
+            h += '<td' + outcomeClass + '>' + esc(ev.outcome||'-') + '</td><td class="text-secondary">' + esc(detail) + '</td>';
             h += '<td>' + (ev.context_ref ? '<span class="tag" title="Has context snapshot">CTX</span>' : '') + '</td></tr>';
         });
         h += '</tbody></table>';
@@ -4448,7 +4554,7 @@ function loadReplayTimeline() {
             $('replayNarrowSection').style.display = '';
             var nh = '<p class="text-secondary mb-12">' + failures.length + ' failure event(s) found. Click to run narrowing:</p>';
             failures.forEach(function(f) {
-                nh += '<button class="btn btn-sm btn-outline" style="margin:4px" onclick="runNarrowing(\'' + sid + '\',\'' + f.id + '\')">' + f.event_type + ' @ ' + (f.timestamp||'').substring(11,19) + '</button>';
+                nh += '<button class="btn btn-sm btn-outline" style="margin:4px" onclick="runNarrowing(\'' + escJs(sid) + '\',\'' + escJs(f.id) + '\')">' + esc(f.event_type) + ' @ ' + esc((f.timestamp||'').substring(11,19)) + '</button>';
             });
             $('replayNarrowResults').innerHTML = nh;
         } else {
@@ -4469,8 +4575,8 @@ window.runNarrowing = function(sid, failureId) {
             var p = ev.payload || {};
             var detail = p.query || p.category || p.source || p.resource_id || p.action_summary || '';
             h += '<tr><td>' + (i+1) + '</td><td class="font-mono">' + s.suspicion_score.toFixed(3) + '</td>';
-            h += '<td>' + s.depth + '</td><td><span class="tag">' + ev.event_type + '</span></td>';
-            h += '<td class="text-secondary">' + (typeof detail === 'string' ? detail.substring(0,80) : '') + '</td></tr>';
+            h += '<td>' + esc(s.depth) + '</td><td><span class="tag">' + esc(ev.event_type) + '</span></td>';
+            h += '<td class="text-secondary">' + (typeof detail === 'string' ? esc(detail.substring(0,80)) : '') + '</td></tr>';
         });
         h += '</tbody></table>';
         $('replayNarrowResults').innerHTML = h;
@@ -4524,7 +4630,7 @@ function loadEvals() {
                     else if (!name.includes('failure') && !name.includes('contention') && val < 0.5) trend = ' <span style="color:var(--red);font-size:11px">\u2193</span>';
                 }
                 mh += '<div>';
-                mh += '<div style="display:flex;justify-content:space-between;margin-bottom:4px"><span class="text-secondary">' + name + '</span><span class="font-mono">' + display + trend + '</span></div>';
+                mh += '<div style="display:flex;justify-content:space-between;margin-bottom:4px"><span class="text-secondary">' + esc(name) + '</span><span class="font-mono">' + display + trend + '</span></div>';
                 mh += '<div style="height:6px;background:var(--surface);border-radius:3px;overflow:hidden"><div style="width:' + barWidth + '%;height:100%;background:' + barColor + ';border-radius:3px"></div></div>';
                 if (r.min !== undefined) mh += '<div class="text-dim" style="font-size:10px;margin-top:2px">min=' + r.min + ' max=' + r.max + ' n=' + (r.count||'?') + '</div>';
                 mh += '</div>';
@@ -4543,8 +4649,8 @@ function loadEvals() {
                 if (m.tool_success_rate !== undefined) keyMetrics.push('success=' + (m.tool_success_rate * 100).toFixed(0) + '%');
                 if (m.memory_read_count !== undefined) keyMetrics.push('reads=' + m.memory_read_count);
                 if (m.failure_rate !== undefined && m.failure_rate > 0) keyMetrics.push('fail=' + (m.failure_rate * 100).toFixed(0) + '%');
-                rh += '<tr><td class="font-mono">' + ev.session_id.substring(0,12) + '</td>';
-                rh += '<td><span class="tag">' + ev.trigger + '</span></td>';
+                rh += '<tr><td class="font-mono">' + esc(ev.session_id.substring(0,12)) + '</td>';
+                rh += '<td><span class="tag">' + esc(ev.trigger) + '</span></td>';
                 rh += '<td>' + ev.event_count + '</td>';
                 rh += '<td' + (ev.has_failures ? ' class="text-red"' : '') + '>' + (ev.has_failures ? 'Yes' : '-') + '</td>';
                 rh += '<td class="text-secondary">' + keyMetrics.join(', ') + '</td></tr>';
@@ -4585,8 +4691,8 @@ function loadEvals() {
             var label = trendLabel[trend] || trend;
             th += '<div class="card card-padded" style="padding:12px;text-align:center">';
             th += '<div style="font-size:24px;color:' + color + '">' + icon + '</div>';
-            th += '<div class="text-secondary" style="font-size:12px;margin-top:4px">' + name.replace(/_/g, ' ') + '</div>';
-            th += '<div style="color:' + color + ';font-size:11px;font-weight:500">' + label + '</div>';
+            th += '<div class="text-secondary" style="font-size:12px;margin-top:4px">' + esc(name.replace(/_/g, ' ')) + '</div>';
+            th += '<div style="color:' + color + ';font-size:11px;font-weight:500">' + esc(label) + '</div>';
             th += '</div>';
         });
         th += '</div>';
@@ -5045,7 +5151,7 @@ function loadDevices() {
                 { label: 'Ticket', render: function(r) { return '<code>' + esc(r.tid) + '</code>'; } },
                 { label: 'Transport', render: function(r) { return esc(r.transport); } },
                 { label: 'Time left', render: function(r) { var m = Math.max(0, Math.ceil((new Date(r.expires_at).getTime() - Date.now()) / 60000)); return esc(Math.floor(m / 60) + 'h ' + (m % 60) + 'm'); } },
-                { label: '', align: 'right', render: function(r) { return '<button class="btn btn-sm btn-outline" style="border-color:var(--red);color:var(--red)" onclick="cancelDeviceInvite(\'' + esc(r.tid) + '\')">Cancel</button>'; } }
+                { label: '', align: 'right', render: function(r) { return '<button class="btn btn-sm btn-outline" style="border-color:var(--red);color:var(--red)" onclick="cancelDeviceInvite(\'' + escJs(r.tid) + '\')">Cancel</button>'; } }
             ], pending, { empty: 'No invites' });
         }
     }).catch(function(e) {
@@ -5184,8 +5290,8 @@ function loadMembers() {
                 if (r.role === 'owner') return '';
                 // Only the id goes into the handler (ids are [A-Za-z0-9_.-] by
                 // construction); the label is looked up, never interpolated into JS.
-                if (s === 'active') return '<button class="btn btn-sm btn-outline" style="border-color:var(--red);color:var(--red)" onclick="removeMember(\'' + esc(r.member_id) + '\')">Remove</button>';
-                if (s === 'removed') return '<button class="btn btn-sm btn-outline" onclick="restoreMember(\'' + esc(r.member_id) + '\')">Restore</button>';
+                if (s === 'active') return '<button class="btn btn-sm btn-outline" style="border-color:var(--red);color:var(--red)" onclick="removeMember(\'' + escJs(r.member_id) + '\')">Remove</button>';
+                if (s === 'removed') return '<button class="btn btn-sm btn-outline" onclick="restoreMember(\'' + escJs(r.member_id) + '\')">Restore</button>';
                 return '';
             } }
         ], rows, { empty: 'No workspace members' });
@@ -5194,7 +5300,7 @@ function loadMembers() {
             { label: 'Person', render: function(r) { return '<strong>' + esc(r.label || 'Invited member') + '</strong><div style="font-size:11px;color:var(--text-dim)">' + esc(r.email || '') + '</div>'; } },
             { label: 'Member ID', render: function(r) { return '<code>' + esc(r.member_id) + '</code>'; } },
             { label: 'Expires', render: function(r) { return esc(r.expires_at ? new Date(r.expires_at).toLocaleString() : '—'); } },
-            { label: '', align: 'right', render: function(r) { return '<button class="btn btn-sm btn-outline" style="border-color:var(--red);color:var(--red)" onclick="cancelMemberInvite(\'' + esc(r.tid) + '\')">Cancel</button>'; } }
+            { label: '', align: 'right', render: function(r) { return '<button class="btn btn-sm btn-outline" style="border-color:var(--red);color:var(--red)" onclick="cancelMemberInvite(\'' + escJs(r.tid) + '\')">Cancel</button>'; } }
         ], pendingRows, { empty: 'No pending member invites' });
     }).catch(function(e) {
         members.innerHTML = '<div class="error-msg">Could not load members: ' + esc(e.message) + '</div>';
@@ -5280,33 +5386,173 @@ $('memberInviteForm').addEventListener('submit', function(e) {
 });
 
 // ===================== Vault =====================
+// Names, reasons and websites here can come from an agent, so everything is put
+// on the page as text (el/textContent), never as HTML.
 
 // Fetched once per load/refresh; the filter re-renders from this without a refetch.
-var _vaultSecrets = [];
+var _vaultSecrets = [], _vaultState = {}, _vaultPresets = {}, _vaultDevices = {}, _vaultHolders = [];
+// The unlock lives in this variable only: closing or reloading the page locks it again.
+var _vaultUnlock = null, _vaultUnlockTimer = null, _vaultWaiting = [], _vaultLocks = 0;
 // A revealed value stays readable long enough to copy a long token, then hides itself.
 var VAULT_REVEAL_MS = 30000;
+var VAULT_STATUS = {
+    'protected': ['Protected', 'badge-green'], locked: ['Locked', 'badge-gray'],
+    readable: ['Agents can read it', 'badge-yellow'], connector: ['Used by a connector', 'badge-violet'],
+    not_set_up: ['Not set up', 'badge-gray'], open: ['Agents can read it', 'badge-red']
+};
+var VAULT_DID = {
+    used: 'used it', echoed: 'the website sent the key back, and the Keep hid it:', stand_in_issued: 'got a stand-in key', stand_in_cancelled: 'cancelled a stand-in key',
+    stored: 'stored it', rules_changed: 'changed what it is for', revealed: 'looked at the value',
+    read_unprotected: 'read the real value (not set up)', read_by_exception: 'read the real value (allowed)',
+    connector_read: 'read it for a connector', requested: 'asked for it', unlocked: 'unlocked the vault',
+    unlock_failed: 'gave a wrong vault password', unlock_locked_out: 'gave too many wrong passwords',
+    password_changed: 'changed the vault password', password_set_on_host: 'set the vault password on the server',
+    raw_reads_closed: 'stopped agents reading secrets', raw_reads_opened: 'let agents read secrets again',
+    backup_downloaded: 'downloaded a backup', deleted: 'deleted it'
+};
+var VAULT_WHY = {
+    wrong_host: 'not for that website', other_device: 'stand-in belongs to another device', locked: 'locked',
+    expired: 'stand-in expired', unknown: 'stand-in not known', blocked_path: 'not allowed by its limits',
+    over_limit: 'hourly limit reached', raw_read: 'asked for the real value', unclear_path: 'address could be read two ways',
+    bad_certificate: 'the website could not prove who it is', no_address: 'the website has no address the Keep may use',
+    unreachable: 'the website did not answer', no_stand_in: 'no stand-in key', misplaced: 'stand-in in the wrong place',
+    gone: 'the secret was deleted', too_large: 'too large', method: 'that kind of request is not supported',
+    unreadable_reply: 'the reply could not be checked', stalled: 'the request was never finished', left: 'the program did not wait for the answer',
+    vault_down: 'the vault was not available'
+};
+
+function vaultApi(method, path, body, retried) {
+    var opts = { method: method, headers: { 'Accept': 'application/json' } };
+    if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+    if (_vaultUnlock) opts.headers['X-Vault-Unlock'] = _vaultUnlock;
+    return safeFetch(CONFIG.CORTEX_API + '/vault' + path, opts, 20000).then(function(r) {
+        return r.json().catch(function() { return {}; }).then(function(data) {
+            if (r.ok) return data;
+            if (r.status === 403 && r.headers.get('X-Firekeep-Vault') === 'locked' && !retried) {
+                setVaultUnlock(null);
+                return askVaultPassword().then(function() { return vaultApi(method, path, body, true); });
+            }
+            var err = new Error(typeof data.detail === 'string' ? data.detail : 'HTTP ' + r.status);
+            err.status = r.status;
+            err.vault = r.headers.get('X-Firekeep-Vault');
+            throw err;
+        });
+    });
+}
+
+function vaultFailed(what) {
+    return function(e) { if (!e.cancelled) toast(what + ': ' + e.message, 'error'); };
+}
+
+function setVaultUnlock(token, seconds) {
+    clearTimeout(_vaultUnlockTimer);
+    _vaultUnlock = token;
+    if (token) _vaultUnlockTimer = setTimeout(lockVaultHere, seconds * 1000);
+    else document.querySelectorAll('.vault-reveal-row').forEach(function(row) { row._hide(); });
+    renderVaultLock();
+}
+
+function lockVaultHere() {
+    _vaultLocks++;  // a value still on its way must not appear after this
+    setVaultUnlock(null);
+}
+
+function renderVaultLock() {
+    var btn = $('btnVaultLock');
+    btn.hidden = !_vaultState.password_set;
+    btn.textContent = _vaultUnlock ? 'Lock now' : 'Unlock';
+}
+
+function openVaultModal(id, focus) {
+    $(id)._before = document.activeElement;
+    $(id).classList.add('open');
+    if (focus) $(focus).focus();
+}
+
+function closeVaultModal(id) {
+    var modal = $(id);
+    if (!modal.classList.contains('open')) return;
+    modal.classList.remove('open');
+    if (id === 'vaultUnlockModal') {
+        $('vaultPassword').value = '';
+        var waiting = _vaultWaiting;
+        _vaultWaiting = [];
+        waiting.forEach(function(w) { var e = new Error('Cancelled'); e.cancelled = true; w.no(e); });
+    }
+    if (id === 'vaultLongModal') { clear($('vaultLongResult')); $('vaultLongResult').hidden = true; }
+    if (modal._before && modal._before.isConnected) modal._before.focus();
+}
+
+['vaultSetupModal', 'vaultLongModal', 'vaultUnlockModal'].forEach(function(id) {
+    $(id).addEventListener('click', function(e) {
+        if (e.target === $(id) || e.target.closest('[data-close]')) closeVaultModal(id);
+    });
+});
+
+// While one of these windows is open the keyboard belongs to it: Escape closes the top one, Tab stays
+// inside, and the page's own shortcuts wait.
+document.addEventListener('keydown', function(e) {
+    var id = ['vaultUnlockModal', 'vaultSetupModal', 'vaultLongModal'].filter(function(m) { return $(m).classList.contains('open'); })[0];
+    if (!id) return;
+    e.stopPropagation();
+    if (e.key === 'Escape') { closeVaultModal(id); return; }
+    if (e.key !== 'Tab') return;
+    var stops = Array.prototype.filter.call($(id).querySelectorAll('button, input, select, textarea, summary'),
+        function(x) { return !x.disabled && x.offsetParent; });
+    var at = stops.indexOf(document.activeElement), last = stops.length - 1;
+    if (at === -1 || at === (e.shiftKey ? 0 : last)) { e.preventDefault(); stops[e.shiftKey ? last : 0].focus(); }
+}, true);
+
+function askVaultPassword() {
+    return new Promise(function(yes, no) {
+        _vaultWaiting.push({ yes: yes, no: no });
+        if (_vaultWaiting.length > 1) return;  // already asking
+        $('vaultUnlockProblem').textContent = '';
+        openVaultModal('vaultUnlockModal', 'vaultPassword');
+    });
+}
+
+$('vaultUnlockForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    var btn = this.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    vaultApi('POST', '/unlock', { password: $('vaultPassword').value }, true).then(function(got) {
+        setVaultUnlock(got.token, got.seconds);
+        var waiting = _vaultWaiting;
+        _vaultWaiting = [];
+        closeVaultModal('vaultUnlockModal');
+        waiting.forEach(function(w) { w.yes(); });
+    }).catch(function(err) {
+        $('vaultUnlockProblem').textContent = err.message.charAt(0).toUpperCase() + err.message.slice(1) + '.';
+        $('vaultPassword').select();
+    }).finally(function() { btn.disabled = false; });
+});
+
+$('btnVaultLock').addEventListener('click', function() {
+    if (!_vaultUnlock) { askVaultPassword().catch(function() {}); return; }
+    lockVaultHere();
+    vaultApi('POST', '/lock').then(function() { toast('Vault locked'); })
+        .catch(vaultFailed('Locked in this window, but the Keep was not told; it locks by itself within ten minutes'));
+});
 
 function loadVaultSecrets() {
-    var container = $('vaultSecretsList');
-    clear(container);
-    container.appendChild(spinner('Loading secrets...'));
-
-    fetchJSON(CONFIG.CORTEX_API + '/vault/secrets').then(function(data) {
-        // Vault is reachable — show enabled badge
-        var badgeEl = $('vaultStatusBadge');
+    var container = $('vaultSecretsList'), badgeEl = $('vaultStatusBadge');
+    if (!_vaultSecrets.length) { clear(container); container.appendChild(spinner('Loading secrets...')); }
+    return Promise.all([vaultApi('GET', '/secrets?limit=1000'), vaultApi('GET', '/status')]).then(function(got) {
         clear(badgeEl);
         badgeEl.appendChild(badge('Enabled', 'badge-green'));
-
-        _vaultSecrets = Array.isArray(data) ? data : (data.secrets || []);
+        _vaultSecrets = got[0].secrets || [];
+        _vaultState = got[1];
+        renderVaultLock();
+        renderVaultNotices();
         renderVaultSecrets();
+        loadVaultExtras();
         markRefreshed('vault');
     }).catch(function(e) {
-        clear(container);
+        clear(container); clear(badgeEl);
         _vaultSecrets = [];
-        if ($('vaultSearchCount')) $('vaultSearchCount').textContent = '';
-        var badgeEl = $('vaultStatusBadge');
-        clear(badgeEl);
-        if (e.message && e.message.indexOf('503') !== -1) {
+        $('vaultSearchCount').textContent = '';
+        if (e.status === 503) {
             badgeEl.appendChild(badge('Disabled', 'badge-red'));
             container.appendChild(empty('Vault is disabled. Enable it in your server configuration.'));
         } else {
@@ -5314,6 +5560,29 @@ function loadVaultSecrets() {
             container.appendChild(errMsg('Cannot load secrets: ' + e.message));
         }
     });
+}
+
+function vaultNotice(kids, action) { return el('div', { className: 'vault-notice' }, [el('div', null, kids), action]); }
+
+function renderVaultNotices() {
+    var box = $('vaultNotices');
+    clear(box);
+    if (!_vaultState.password_set) {
+        box.appendChild(vaultNotice([el('strong', { textContent: 'Set a vault password. ' }),
+            'Only someone who knows it can let agents use a secret' + (_vaultState.raw_reads_closed ? ' or see a value' : '')
+                + ', so no agent can do that for itself. On the computer that runs your Keep, in its folder, run ',
+            el('code', { textContent: 'deploy/firekeep-admin vault-password set' })]));
+    }
+    if (!_vaultState.raw_reads_closed) {
+        var open = _vaultSecrets.filter(function(s) { return s.status === 'not_set_up'; }).length;
+        var btn = el('button', { className: 'btn btn-sm', textContent: 'Stop agents reading them', onclick: function() {
+            if (!confirm('Agents will no longer be able to read secrets that are not set up. Anything that still depends on one stops working until you set it up.')) return;
+            vaultApi('POST', '/raw-reads', { closed: true }).then(loadVaultSecrets).catch(vaultFailed('Not changed'));
+        } });
+        btn.disabled = !_vaultState.password_set;
+        box.appendChild(vaultNotice([el('strong', { textContent: open ? open + (open === 1 ? ' secret' : ' secrets') + ' can be read by agents. ' : 'Agents can read secrets that are not set up. ' }),
+            open ? 'Set up or lock each one below, then stop reading for good.' : 'None is left, so you can stop this for good.'], btn));
+    }
 }
 
 // Every whitespace-separated term must appear somewhere in key, category,
@@ -5325,104 +5594,84 @@ function vaultSecretMatches(secret, q) {
     return q.split(/\s+/).every(function(term) { return !term || hay.indexOf(term) !== -1; });
 }
 
+function vaultTable(labels, rows) {
+    return el('table', { className: 'data-table' }, [
+        el('thead', null, el('tr', null, labels.map(function(l) { return el('th', { textContent: l }); }))),
+        el('tbody', null, rows)]);
+}
+
+function vaultButton(label, onclick, cls) {
+    return el('button', { type: 'button', className: 'btn btn-sm btn-outline' + (cls ? ' ' + cls : ''), textContent: label, onclick: onclick });
+}
+
 function renderVaultSecrets() {
     var container = $('vaultSecretsList');
-    var q = (($('vaultSearch') && $('vaultSearch').value) || '').trim().toLowerCase();
+    var q = $('vaultSearch').value.trim().toLowerCase();
     var shown = _vaultSecrets.filter(function(sec) { return vaultSecretMatches(sec, q); });
-    var countEl = $('vaultSearchCount');
-    if (countEl) countEl.textContent = q ? (shown.length + ' of ' + _vaultSecrets.length) : (_vaultSecrets.length + ' secrets');
+    $('vaultSearchCount').textContent = q ? (shown.length + ' of ' + _vaultSecrets.length)
+        : _vaultSecrets.length + (_vaultSecrets.length === 1 ? ' secret' : ' secrets');
     clear(container);
+    if (!_vaultSecrets.length) { container.appendChild(empty('No secrets stored. Use the form to store your first one.')); return; }
+    if (!shown.length) { container.appendChild(empty('No secret matches "' + q + '".')); return; }
+    container.appendChild(vaultTable(['Name', 'Agents', 'Category', 'Changed', ''], shown.map(function(sec) {
+        var status = sec.status === 'not_set_up' && !_vaultState.raw_reads_closed ? 'open' : sec.status;
+        var say = VAULT_STATUS[status] || VAULT_STATUS.not_set_up;
+        var where = sec.rules && sec.rules.use === 'web' ? sec.rules.hosts.join(', ')
+            : status === 'open' ? 'Not set up yet' : status === 'readable' ? 'You allowed this' : '';
+        var acts = el('div', { className: 'vault-actions' });
+        if (status !== 'connector') {
+            acts.appendChild(vaultButton(status === 'open' || status === 'not_set_up' ? 'Set up' : 'Change', function() { openVaultSetup(sec); }));
+            if (status !== 'locked') acts.appendChild(vaultButton('Lock', function() { lockVaultSecret(sec.key); }));
+            if (status === 'protected') acts.appendChild(vaultButton('Lasting key', function() { openVaultLong(sec); }));
+        }
+        acts.appendChild(vaultButton('Reveal', function() { toggleVaultReveal(this, sec.key); }));
+        acts.appendChild(vaultButton('Delete', function() { deleteVaultSecret(sec.key); }, 'btn-danger'));
+        return el('tr', null, [
+            el('td', null, [el('span', { className: 'vault-key', textContent: sec.key }), el('span', { className: 'vault-desc', textContent: sec.description || '' })]),
+            el('td', null, [badge(say[0], say[1]), el('span', { className: 'vault-desc', textContent: where })]),
+            el('td', { textContent: sec.category || '--' }), el('td', { textContent: relTime(sec.updated_at || sec.created_at), style: 'white-space:nowrap' }), el('td', null, acts)]);
+    })));
+}
 
-    if (!_vaultSecrets.length) {
-        container.appendChild(empty('No secrets stored. Use the form to store your first secret.'));
-        return;
-    }
-    if (!shown.length) {
-        container.appendChild(empty('No secret matches "' + q + '".'));
-        return;
-    }
+function lockVaultSecret(key) {
+    if (!confirm('Lock "' + key + '"? No agent can use it until you change this.')) return;
+    vaultApi('PUT', '/secrets/' + encodeURIComponent(key) + '/rules', { use: 'locked' }).then(function() {
+        toast('"' + key + '" locked');
+        loadVaultSecrets();
+    }).catch(vaultFailed('Not locked'));
+}
 
-    container.innerHTML = renderTable([
-        { label: 'Key', key: 'name', render: function(sec) { return '<span class="vault-key">' + esc(sec.name || sec.key || '--') + '</span>'; } },
-        { label: 'Category', key: 'category', render: function(sec) { return esc(sec.category || '--'); } },
-        { label: 'Description', key: 'description', render: function(sec) { return '<span style="color:var(--text-secondary)">' + esc(sec.description || '--') + '</span>'; } },
-        { label: 'Created', key: 'created_at', render: function(sec) { return relTime(sec.created_at); } },
-        { label: '', key: '_actions', align: 'right', render: function(sec) {
-            var k = esc(sec.name || sec.key);
-            return '<span style="white-space:nowrap"><button class="btn btn-sm btn-outline vault-reveal-btn" data-key="' + k + '" style="padding:3px 10px;font-size:11px;margin-right:6px">Reveal</button>'
-                 + '<button class="btn btn-sm btn-outline vault-delete-btn" data-key="' + k + '" style="border-color:var(--red);color:var(--red);padding:3px 10px;font-size:11px">Delete</button></span>';
-        }}
-    ], shown, { empty: 'No secrets stored' });
+function deleteVaultSecret(key) {
+    if (!confirm('Delete secret "' + key + '"? This cannot be undone.')) return;
+    vaultApi('DELETE', '/secrets/' + encodeURIComponent(key)).then(function() {
+        toast('"' + key + '" deleted');
+        loadVaultSecrets();
+    }).catch(vaultFailed('Not deleted'));
+}
 
-    // Reveal opens a full-width row UNDER the secret, so the value wraps inside
-    // the card. It used to be a nowrap tooltip beside the button that ran off the
-    // right edge and vanished after 5 s, before a long token could be read.
-    container.querySelectorAll('.vault-reveal-btn').forEach(function(btn) {
-        btn.addEventListener('click', function() {
-            var tr = btn.closest('tr');
-            var open = tr.nextElementSibling && tr.nextElementSibling.classList.contains('vault-reveal-row') ? tr.nextElementSibling : null;
-            if (open) { hideVaultReveal(btn, open); return; }
-            var key = btn.dataset.key;
-            btn.disabled = true;
-            btn.textContent = '...';
-            fetchJSON(CONFIG.CORTEX_API + '/vault/secrets/' + encodeURIComponent(key)).then(function(data) {
-                var val = data.value != null ? String(data.value) : (data.secret || '(empty)');
-                var row = document.createElement('tr');
-                row.className = 'vault-reveal-row';
-                var td = document.createElement('td');
-                td.colSpan = tr.children.length;
-                var box = document.createElement('div');
-                box.className = 'vault-reveal-value';
-                box.textContent = val;
-                var actions = document.createElement('div');
-                actions.className = 'vault-reveal-actions';
-                var copyBtn = document.createElement('button');
-                copyBtn.className = 'btn btn-sm btn-outline';
-                copyBtn.style.cssText = 'padding:3px 10px;font-size:11px';
-                copyBtn.textContent = 'Copy';
-                copyBtn.addEventListener('click', function() {
-                    copyText(val).then(function() { toast('Copied "' + key + '"', 'success'); },
-                        function() { toast('Copy failed — select the value and copy it manually', 'error'); });
-                });
-                var hideBtn = document.createElement('button');
-                hideBtn.className = 'btn btn-sm btn-outline';
-                hideBtn.style.cssText = 'padding:3px 10px;font-size:11px';
-                hideBtn.textContent = 'Hide';
-                hideBtn.addEventListener('click', function() { hideVaultReveal(btn, row); });
-                actions.appendChild(copyBtn);
-                actions.appendChild(hideBtn);
-                td.appendChild(box);
-                td.appendChild(actions);
-                row.appendChild(td);
-                tr.parentNode.insertBefore(row, tr.nextSibling);
-                btn.disabled = false;
-                btn.textContent = 'Hide';
-                row._vaultTimer = setTimeout(function() { hideVaultReveal(btn, row); }, VAULT_REVEAL_MS);
-            }).catch(function(e) {
-                toast('Reveal failed: ' + e.message, 'error');
-                btn.disabled = false;
-                btn.textContent = 'Reveal';
-            });
-        });
+function vaultCopy(text, label) {
+    return vaultButton('Copy', function() {
+        copyText(text).then(function() { toast('Copied ' + label); },
+            function() { toast('Copy failed — select it and copy it yourself', 'error'); });
     });
+}
 
-    // Attach delete handlers
-    container.querySelectorAll('.vault-delete-btn').forEach(function(btn) {
-        btn.addEventListener('click', function() {
-            var key = btn.dataset.key;
-            if (!confirm('Delete secret "' + key + '"? This cannot be undone.')) return;
-            btn.disabled = true;
-            btn.textContent = '...';
-            fetchJSON(CONFIG.CORTEX_API + '/vault/secrets/' + encodeURIComponent(key), { method: 'DELETE' }).then(function() {
-                toast('Secret "' + key + '" deleted', 'success');
-                loadVaultSecrets();
-            }).catch(function(e) {
-                toast('Delete failed: ' + e.message, 'error');
-                btn.disabled = false;
-                btn.textContent = 'Delete';
-            });
-        });
-    });
+// Reveal opens a full-width row UNDER the secret, so the value wraps inside the card.
+function toggleVaultReveal(btn, key) {
+    var tr = btn.closest('tr'), open = tr.nextElementSibling;
+    if (open && open.classList.contains('vault-reveal-row')) { hideVaultReveal(btn, open); return; }
+    var locks = _vaultLocks;
+    btn.disabled = true;
+    vaultApi('GET', '/secrets/' + encodeURIComponent(key)).then(function(data) {
+        if (!tr.isConnected || locks !== _vaultLocks) return;
+        var row = el('tr', { className: 'vault-reveal-row' }, el('td', { colspan: tr.children.length }, [
+            el('div', { className: 'vault-reveal-value', textContent: String(data.value) }),
+            el('div', { className: 'vault-reveal-actions' }, vaultCopy(String(data.value), '"' + key + '"'))]));
+        tr.parentNode.insertBefore(row, tr.nextSibling);
+        btn.textContent = 'Hide';
+        row._hide = function() { hideVaultReveal(btn, row); };
+        row._vaultTimer = setTimeout(row._hide, VAULT_REVEAL_MS);
+    }).catch(vaultFailed('Not revealed')).finally(function() { btn.disabled = false; });
 }
 
 function hideVaultReveal(btn, row) {
@@ -5431,45 +5680,242 @@ function hideVaultReveal(btn, row) {
     btn.textContent = 'Reveal';
 }
 
-if ($('vaultSearch')) $('vaultSearch').addEventListener('input', renderVaultSecrets);
+$('vaultSearch').addEventListener('input', renderVaultSecrets);
 
-if ($('vaultStoreForm')) $('vaultStoreForm').addEventListener('submit', function(e) {
-    e.preventDefault();
-    var key = $('vaultKey').value.trim();
-    var value = $('vaultValue').value;
-    var description = $('vaultDescription').value.trim();
-    var category = $('vaultCategory').value.trim();
-    var tagsStr = $('vaultTags').value.trim();
-    var tags = tagsStr ? tagsStr.split(',').map(function(t) { return t.trim(); }).filter(Boolean) : [];
+// -- what a secret may be used for --
+var _vaultSetupKey = null;
 
-    if (!key || !value) { toast('Key and value are required', 'error'); return; }
+function fillVaultSlot(slot) {
+    $('vaultSlotKind').value = slot.kind;
+    $('vaultHeader').value = slot.kind === 'header' ? slot.header : 'Authorization';
+    $('vaultPrefix').value = slot.kind === 'header' ? slot.prefix || '' : 'Bearer ';
+    $('vaultUsername').value = slot.username || '';
+    showVaultSlot();
+}
 
-    var body = { key: key, value: value };
-    if (description) body.description = description;
-    if (category) body.category = category;
-    if (tags.length) body.tags = tags;
+function showVaultSlot() {
+    var basic = $('vaultSlotKind').value === 'basic';
+    $('vaultSlotHeader').hidden = basic;
+    $('vaultSlotHeader').style.display = basic ? 'none' : '';
+    $('vaultSlotBasic').hidden = !basic;
+}
 
-    var btn = $('vaultStoreForm').querySelector('button[type="submit"]');
-    btn.disabled = true;
-    btn.textContent = 'Storing...';
+function vaultUse() { return $('vaultSetupForm').querySelector('input[name="vaultUse"]:checked').value; }
 
-    fetchJSON(CONFIG.CORTEX_API + '/vault/secrets', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-    }).then(function() {
-        toast('Secret "' + key + '" stored', 'success');
-        $('vaultStoreForm').reset();
-        loadVaultSecrets();
-    }).catch(function(e) {
-        toast('Store failed: ' + e.message, 'error');
-    }).finally(function() {
-        btn.disabled = false;
-        btn.textContent = 'Store';
+function openVaultSetup(sec, claim) {
+    var rules = sec.rules || {}, web = rules.use === 'web';
+    _vaultSetupKey = sec.key;
+    $('vaultSetupTitle').textContent = 'Set up ' + sec.key;
+    $('vaultSetupProblem').textContent = _vaultState.password_set ? '' :
+        'Set a vault password first; until then a secret can only be locked.';
+    $('vaultSetupClaim').hidden = !claim;
+    $('vaultSetupClaim').textContent = claim ? 'The agent said it is for ' + claim + '. Nobody has checked that.' : '';
+    // A locked or new secret opens on the recommended choice; one that is in use opens as it is.
+    var use = web || rules.use === 'raw' ? rules.use : 'web';
+    $('vaultSetupForm').querySelector('input[name="vaultUse"][value="' + use + '"]').checked = true;
+    var select = $('vaultPreset');
+    clear(select);
+    select.appendChild(el('option', { value: '', textContent: 'Another service' }));
+    Object.keys(_vaultPresets).forEach(function(name) {
+        select.appendChild(el('option', { value: name, textContent: _vaultPresets[name].label }));
     });
+    $('vaultHosts').value = web ? rules.hosts.join(', ') : '';
+    fillVaultSlot(web ? rules.slot : { kind: 'header', header: 'Authorization', prefix: 'Bearer ' });
+    $('vaultPerHour').value = web ? rules.per_hour : 600;
+    $('vaultBlock').value = web ? rules.block.join('\n') : '';
+    $('vaultAllow').value = web ? rules.allow.join('\n') : '';
+    $('vaultInternal').checked = web && rules.internal;
+    $('vaultPlainHttp').checked = web && rules.plain_http;
+    $('vaultLimitDetails').open = web && (rules.block.length + rules.allow.length > 0 || rules.internal);
+    $('vaultSlotDetails').open = false;
+    $('vaultWebFields').hidden = use !== 'web';
+    openVaultModal('vaultSetupModal', 'vaultPreset');
+}
+
+$('vaultSetupForm').addEventListener('change', function(e) {
+    if (e.target.name === 'vaultUse') $('vaultWebFields').hidden = vaultUse() !== 'web';
+    if (e.target.id === 'vaultSlotKind') showVaultSlot();
+    if (e.target.id === 'vaultPreset' && _vaultPresets[e.target.value]) {
+        $('vaultHosts').value = _vaultPresets[e.target.value].hosts.join(', ');
+        fillVaultSlot(_vaultPresets[e.target.value].slot);
+    }
 });
 
-if ($('btnRefreshVault')) $('btnRefreshVault').addEventListener('click', loadVaultSecrets);
+function vaultList(id, sep) {
+    return $(id).value.split(sep).map(function(s) { return s.trim(); }).filter(Boolean);
+}
+
+$('vaultSetupForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    var key = _vaultSetupKey, use = vaultUse(), rules = { use: use };
+    var btn = this.querySelector('button[type="submit"]');
+    if (use === 'web') {
+        rules.hosts = vaultList('vaultHosts', ',');
+        rules.slot = $('vaultSlotKind').value === 'basic' ? { kind: 'basic', username: $('vaultUsername').value }
+            : { kind: 'header', header: $('vaultHeader').value.trim(), prefix: $('vaultPrefix').value };
+        rules.per_hour = Number($('vaultPerHour').value);
+        rules.block = vaultList('vaultBlock', '\n');
+        rules.allow = vaultList('vaultAllow', '\n');
+        rules.internal = $('vaultInternal').checked;
+        rules.plain_http = $('vaultPlainHttp').checked;
+    }
+    btn.disabled = true;
+    $('vaultSetupProblem').textContent = '';
+    vaultApi('PUT', '/secrets/' + encodeURIComponent(key) + '/rules', rules).then(function(saved) {
+        closeVaultModal('vaultSetupModal');
+        toast('"' + key + '" saved');
+        if (saved.warning) toast(saved.warning, 'error');
+        loadVaultSecrets();
+    }).catch(function(err) {
+        if (!err.cancelled) $('vaultSetupProblem').textContent = err.message;
+    }).finally(function() { btn.disabled = false; });
+});
+
+// -- a stand-in that lasts --
+var _vaultLongKey = null;
+
+function openVaultLong(sec) {
+    _vaultLongKey = sec.key;
+    $('vaultLongTitle').textContent = 'Lasting stand-in for ' + sec.key;
+    $('vaultLongProblem').textContent = '';
+    $('vaultLongForm').hidden = false;
+    var select = $('vaultLongDevice');
+    clear(select);
+    _vaultHolders.forEach(function(id) { select.appendChild(el('option', { value: id, textContent: _vaultDevices[id] })); });
+    openVaultModal('vaultLongModal', 'vaultLongDevice');
+}
+
+$('vaultLongForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    var days = Number($('vaultLongDays').value), form = this;
+    $('vaultLongProblem').textContent = '';
+    if (!(days >= 1 && days <= 90)) { $('vaultLongProblem').textContent = 'Choose from 1 to 90 days.'; return; }
+    vaultApi('POST', '/standins', { key: _vaultLongKey, seconds: Math.round(days * 86400), credential_id: $('vaultLongDevice').value }).then(function(got) {
+        form.hidden = true;
+        var box = $('vaultLongResult'), at = 'http://127.0.0.1:8799/' + got.hosts[0];
+        clear(box);
+        box.appendChild(el('div', { className: 'vault-long' }, [
+            el('p', { textContent: 'Shown once. It works only from the device you chose, until ' + fmtTime(got.expires) + '.' }),
+            el('div', { className: 'vault-reveal-value', textContent: got.stand_in }),
+            el('p', null, ['Use it in place of the real key, with the address ', el('code', { textContent: at }), ' instead of ', el('code', { textContent: 'https://' + got.hosts[0] }), '.']),
+            el('p', { className: 'vault-hint' }, ['Firekeep has to be running on that device to answer there. ', el('code', { textContent: 'firekeep out serve' }),
+                ' starts it, and ', el('code', { textContent: 'firekeep out status' }), ' shows the address if that device uses another port.']),
+            el('div', { className: 'vault-reveal-actions' }, vaultCopy(got.stand_in, 'the stand-in key'))]));
+        box.hidden = false;
+        loadVaultExtras();
+    }).catch(function(err) { if (!err.cancelled) $('vaultLongProblem').textContent = err.message; });
+});
+
+// -- waiting for you, stand-ins, activity --
+function vaultWho(row) {
+    var device = _vaultDevices[row.credential_id] || '';
+    return [row.agent, device && device !== row.agent ? device : ''].filter(Boolean).join(' on ') || (row.credential_id ? shortId(row.credential_id) : 'The server');
+}
+
+function loadVaultExtras() {
+    fetchJSON(CONFIG.CORTEX_API + '/auth/keys').then(function(data) {
+        _vaultDevices = {};
+        (data.keys || []).forEach(function(k) { _vaultDevices[k.credential_id] = k.device_label || k.device_id || shortId(k.credential_id); });
+        _vaultHolders = (data.keys || []).filter(function(k) {
+            return !k.ambiguous && ['vault:read', 'admin', '*'].some(function(s) { return (k.scopes || []).indexOf(s) !== -1; });
+        }).map(function(k) { return k.credential_id; });
+    }).catch(function() {}).then(function() {
+        return Promise.all([vaultApi('GET', '/requests'), vaultApi('GET', '/standins'), vaultApi('GET', '/activity?limit=100'), vaultApi('GET', '/presets')]);
+    }).then(function(got) {
+        _vaultPresets = got[3];
+        renderVaultRequests(got[0].requests);
+        renderVaultStandins(got[1].stand_ins);
+        renderVaultActivity(got[2].activity);
+    }).catch(vaultFailed('Some of the vault could not be loaded'));
+}
+
+function renderVaultRequests(notes) {
+    var box = $('vaultRequests');
+    clear(box);
+    notes.forEach(function(n) {
+        box.appendChild(vaultNotice([
+            el('strong', { textContent: (n.agent || 'An agent') + ' needs "' + n.key + '"' }), n.reason ? ': ' + n.reason : '',
+            n.claimed_host ? el('span', { className: 'vault-desc', textContent: 'It says this is for ' + n.claimed_host + '. Nobody has checked that.' }) : null
+        ], el('span', { className: 'vault-actions' }, [
+            vaultButton('Add it', function() {
+                $('vaultKey').value = n.key;
+                $('vaultDescription').value = n.reason || '';
+                $('vaultStoreForm')._claim = { key: n.key, host: n.claimed_host };
+                $('vaultValue').focus();
+            }),
+            vaultButton('Dismiss', function() {
+                vaultApi('DELETE', '/requests/' + encodeURIComponent(n.key)).then(loadVaultExtras).catch(vaultFailed('Not dismissed'));
+            })])));
+    });
+}
+
+function renderVaultStandins(rows) {
+    var box = $('vaultStandins');
+    clear(box);
+    if (!rows.length) { box.appendChild(empty('None. An agent gets one when it asks for a secret you have set up.')); return; }
+    box.appendChild(vaultTable(['Secret', 'Held by', 'Until', ''], rows.map(function(r) {
+        return el('tr', null, [
+            el('td', null, el('span', { className: 'vault-key', textContent: r.secret })), el('td', { textContent: vaultWho(r) }), el('td', { textContent: fmtTime(r.expires) }),
+            el('td', null, el('div', { className: 'vault-actions' }, vaultButton('Cancel', function() {
+                vaultApi('DELETE', '/standins/' + r.id).then(function() { toast('Stand-in key cancelled'); loadVaultExtras(); }).catch(vaultFailed('Not cancelled'));
+            }, 'btn-danger')))]);
+    })));
+}
+
+function renderVaultActivity(rows) {
+    var box = $('vaultActivity');
+    clear(box);
+    if (!rows.length) { box.appendChild(empty('Nothing yet. Every use of a secret will be listed here.')); return; }
+    box.appendChild(vaultTable(['When', 'Who', 'Secret', 'What'], rows.map(function(r) {
+        var why = r.reason ? VAULT_WHY[r.reason] || r.reason : '';
+        var what = r.what === 'refused' ? [why || 'no reason given'] : [VAULT_DID[r.what] || r.what];
+        if (r.what === 'used' && why) what = ['tried to use it'];
+        if (r.what === 'used' && !why && !r.status) why = 'no answer seen';
+        if (why && r.what !== 'refused') what.push('(' + why + ')');
+        if (r.host) what.push((r.method ? r.method + ' ' : '') + r.host + (r.path || ''));
+        if (r.status) what.push('answered ' + r.status);
+        if (r.what === 'rules_changed') what = ['made it ' + ({ web: 'usable at ' + (r.hosts || ''), raw: 'readable by agents', locked: 'locked' }[r.use] || r.use)];
+        return el('tr', null, [
+            el('td', { textContent: relTime(r.at), title: fmtTime(r.at), style: 'white-space:nowrap' }), el('td', { textContent: vaultWho(r) }), el('td', { textContent: r.secret || '--' }),
+            el('td', { style: 'overflow-wrap:anywhere' }, [r.what === 'refused' || /^unlock_/.test(r.what) ? badge('Refused', 'badge-red') : null, ' ' + what.join(' ')])]);
+    })));
+}
+
+$('vaultStoreForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    var form = this, key = $('vaultKey').value.trim(), btn = form.querySelector('button[type="submit"]');
+    var claim = form._claim && form._claim.key === key ? form._claim.host : '';
+    var known = _vaultSecrets.filter(function(s) { return s.key === key; })[0];
+    var again = '"' + key + '" is already stored. Replace its value?';
+    if (known && !confirm(again)) return;
+    var body = { key: key, value: $('vaultValue').value };
+    if ($('vaultDescription').value.trim()) body.description = $('vaultDescription').value.trim();
+    if ($('vaultCategory').value.trim()) body.category = $('vaultCategory').value.trim();
+    if (vaultList('vaultTags', ',').length) body.tags = vaultList('vaultTags', ',');
+    // Locked from its first moment. A replaced value keeps what its owner already chose.
+    if (!known) { body.rules = { use: 'locked' }; body.only_new = true; }
+    function store() {
+        return vaultApi('POST', '/secrets', body).catch(function(err) {
+            // Stored by someone else since this page was loaded.
+            if (err.vault !== 'exists') throw err;
+            known = true;
+            if (!confirm(again)) { err.cancelled = true; throw err; }
+            delete body.rules;
+            delete body.only_new;
+            return store();
+        });
+    }
+    btn.disabled = true;
+    store().then(function(saved) {
+        toast('"' + key + '" stored');
+        form.reset();
+        form._claim = null;
+        loadVaultSecrets();
+        if (!known) openVaultSetup(saved, claim);
+    }).catch(vaultFailed('Not stored')).finally(function() { btn.disabled = false; });
+});
+
+$('btnRefreshVault').addEventListener('click', loadVaultSecrets);
 
 /* >>> knowledgeStatusBadge — extracted and executed by
    tests/test_dashboard_knowledge_badge.py. These sentinels are load-bearing:
@@ -6701,14 +7147,14 @@ async function loadSkills() {
         }
         grid.innerHTML = skills.map(function(s) {
             var actions = '';
-            if (s.skill_status === 'draft') actions += '<button class="btn btn-sm" onclick="activateSkill(\'' + esc(s.id) + '\')" style="background:var(--accent);color:#000;padding:3px 10px;font-size:11px">Activate</button>';
+            if (s.skill_status === 'draft') actions += '<button class="btn btn-sm" onclick="activateSkill(\'' + escJs(s.id) + '\')" style="background:var(--accent);color:#000;padding:3px 10px;font-size:11px">Activate</button>';
             if (s.skill_status === 'trial') {
-                actions += '<button class="btn btn-sm" onclick="activateSkill(\'' + esc(s.id) + '\')" style="background:var(--accent);color:#000;padding:3px 10px;font-size:11px">Activate</button>';
-                actions += '<button class="btn btn-sm btn-outline" onclick="demoteSkill(\'' + esc(s.id) + '\')" style="padding:3px 10px;font-size:11px">Back to draft</button>';
+                actions += '<button class="btn btn-sm" onclick="activateSkill(\'' + escJs(s.id) + '\')" style="background:var(--accent);color:#000;padding:3px 10px;font-size:11px">Activate</button>';
+                actions += '<button class="btn btn-sm btn-outline" onclick="demoteSkill(\'' + escJs(s.id) + '\')" style="padding:3px 10px;font-size:11px">Back to draft</button>';
             }
-            if (s.skill_status === 'active') actions += '<button class="btn btn-sm btn-outline" onclick="deprecateSkill(\'' + esc(s.id) + '\')" style="padding:3px 10px;font-size:11px">Deprecate</button>';
-            if (s.skill_status === 'deprecated') actions += '<button class="btn btn-sm btn-outline" onclick="activateSkill(\'' + esc(s.id) + '\')" style="padding:3px 10px;font-size:11px">Restore</button>';
-            actions += '<button class="btn btn-sm btn-outline" onclick="deleteSkill(\'' + esc(s.id) + '\')" style="border-color:var(--red);color:var(--red);padding:3px 10px;font-size:11px">Delete</button>';
+            if (s.skill_status === 'active') actions += '<button class="btn btn-sm btn-outline" onclick="deprecateSkill(\'' + escJs(s.id) + '\')" style="padding:3px 10px;font-size:11px">Deprecate</button>';
+            if (s.skill_status === 'deprecated') actions += '<button class="btn btn-sm btn-outline" onclick="activateSkill(\'' + escJs(s.id) + '\')" style="padding:3px 10px;font-size:11px">Restore</button>';
+            actions += '<button class="btn btn-sm btn-outline" onclick="deleteSkill(\'' + escJs(s.id) + '\')" style="border-color:var(--red);color:var(--red);padding:3px 10px;font-size:11px">Delete</button>';
             return '<div class="card" style="padding:16px">' +
                 '<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px">' +
                     '<div>' +
@@ -6727,9 +7173,9 @@ async function loadSkills() {
                 (s.last_recalled_at ? '<div class="text-dim" style="font-size:11px">last recalled: ' + esc(s.last_recalled_at.slice(0, 10)) + '</div>' : '') +
                 (s.approved_by ? '<div class="text-dim" style="font-size:11px">approved by ' + esc(s.approved_by) + '</div>' : '') +
                 (s.ladder_shadow && s.ladder_shadow.action ? '<div class="text-dim" style="font-size:11px">ladder would: ' + esc(s.ladder_shadow.action) + '</div>' : '') +
-                (s.duplicate_of ? '<div class="text-dim" style="font-size:11px;display:flex;align-items:center;gap:8px">duplicate of ' + esc(s.duplicate_of) + ' <button class="btn btn-sm btn-outline" onclick="unparkSkill(\'' + esc(s.id) + '\')" style="padding:2px 8px;font-size:10px">Unpark</button></div>' : '') +
-                (s.stale ? '<div style="font-size:11px;color:var(--yellow,var(--amber));margin-top:2px;display:flex;align-items:center;gap:8px">&#9888; unrecalled &mdash; review or deprecate <button class="btn btn-sm btn-outline" onclick="markSkillValid(\'' + esc(s.id) + '\')" style="padding:2px 8px;font-size:10px">Still valid</button></div>' : '') +
-                (s.needs_rereview ? '<div style="font-size:11px;color:var(--yellow,var(--amber));margin-top:2px;display:flex;align-items:center;gap:8px">&#9888; source updated &mdash; re-review <button class="btn btn-sm btn-outline" onclick="markSkillReviewed(\'' + esc(s.id) + '\')" style="padding:2px 8px;font-size:10px">Mark reviewed</button></div>' : '') +
+                (s.duplicate_of ? '<div class="text-dim" style="font-size:11px;display:flex;align-items:center;gap:8px">duplicate of ' + esc(s.duplicate_of) + ' <button class="btn btn-sm btn-outline" onclick="unparkSkill(\'' + escJs(s.id) + '\')" style="padding:2px 8px;font-size:10px">Unpark</button></div>' : '') +
+                (s.stale ? '<div style="font-size:11px;color:var(--yellow,var(--amber));margin-top:2px;display:flex;align-items:center;gap:8px">&#9888; unrecalled &mdash; review or deprecate <button class="btn btn-sm btn-outline" onclick="markSkillValid(\'' + escJs(s.id) + '\')" style="padding:2px 8px;font-size:10px">Still valid</button></div>' : '') +
+                (s.needs_rereview ? '<div style="font-size:11px;color:var(--yellow,var(--amber));margin-top:2px;display:flex;align-items:center;gap:8px">&#9888; source updated &mdash; re-review <button class="btn btn-sm btn-outline" onclick="markSkillReviewed(\'' + escJs(s.id) + '\')" style="padding:2px 8px;font-size:10px">Mark reviewed</button></div>' : '') +
                 '<details style="margin-top:10px">' +
                     '<summary style="font-size:12px;cursor:pointer;color:var(--text-dim)">View full content</summary>' +
                     '<pre style="margin-top:8px;font-size:11px;white-space:pre-wrap;color:var(--text)">' + esc(s.content) + '</pre>' +

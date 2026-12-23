@@ -153,7 +153,7 @@ class TestAuthOnRouterFailureIsLegible:
         import vault.api
         from auth.config import AuthSettings
 
-        def _boom():
+        def _boom(**_kwargs):
             raise RuntimeError("simulated construction failure")
 
         monkeypatch.setattr(auth.api, "create_auth_router", _boom)

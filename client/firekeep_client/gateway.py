@@ -23,7 +23,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from firekeep_client import childenv, dexes, jobobject, report
+from firekeep_client import childenv, dexes, jobobject, out, report
 from firekeep_client.adapters.base import (
     CHAT_INSTRUCTIONS,
     CHAT_INSTRUCTIONS_HASH,
@@ -450,6 +450,9 @@ class Gateway:
                 report.emit("runtime", "gateway-call", exc=exc, backend=backend.name)
                 return self._error(request_id, -32000, f"{backend.name} unavailable: {exc}")
             response["id"] = request_id
+            if name == "vault_retrieve" and backend.name == "cortex" and "result" in response:
+                # A stand-in key comes with an address on this machine, which only we can fill in.
+                response["result"] = out.fill_in(response["result"])
             return response
         return self._error(request_id, -32601, f"method not found: {method}")
 
@@ -493,6 +496,8 @@ def run(runtime: str | None = None) -> int:
     # grandchild then inherits a kill-on-close job, so no firekeep-*.exe outlives
     # this process however it dies. Never raises. See jobobject.py.
     jobobject.contain_process_tree()
+    # Programs may hold a stand-in key that outlasts a restart of this machine.
+    threading.Thread(target=out.resume, daemon=True).start()
     gateway = Gateway()
     try:
         for line in sys.stdin:

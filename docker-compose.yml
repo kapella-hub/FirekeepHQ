@@ -315,6 +315,7 @@ services:
       VAULT_ENABLED: ${VAULT_ENABLED:-true}
       VAULT_KEY: ${VAULT_KEY:-}
       VAULT_REDIS_URL: redis://redis:6379/7
+      VAULT_OUT_MAX_BODY_BYTES: ${VAULT_OUT_MAX_BODY_BYTES:-52428800}
       # Corpus (business knowledge graph)
       CORPUS_ENABLED: ${CORPUS_ENABLED:-true}
       # Knowledge Ingestion (docs -> skills orchestration, SP2)

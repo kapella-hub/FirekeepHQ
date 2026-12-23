@@ -90,6 +90,11 @@ locally (OS keychain / their own stores) exactly as they do today — Firekeep
 gates the CALL, never holds the credential. The anti-goal sharpens rather
 than falls: no cloud OAuth hub, and no credential custody at all.
 
+> **Corrected 2026-12-22.** The last clause was never true of the vault, which has
+> held credentials since it shipped, and it is now deliberately false for web keys: the
+> Keep holds the key and uses it for the agent, so the agent never does
+> (`2026-12-22-stand-in-keys-design.md`). No cloud OAuth hub still stands.
+
 **Enforcement boundary, stated honestly, strongest first:**
 - *Consumer MCP-only runtimes* (Claude-Desktop-class — no shell): the
   gateway is the complete tool surface → real enforcement. This is the

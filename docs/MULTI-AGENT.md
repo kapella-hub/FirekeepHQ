@@ -138,7 +138,8 @@ The marker (`~/.firekeep/personal`) is separate from your config — toggling it
 Sensitive credentials should be stored in the encrypted vault, not in memory or files:
 
 - `vault_store(key, value, category?, description?)` — encrypt and store a secret
-- `vault_retrieve(key)` — decrypt and retrieve a secret
+- `vault_retrieve(key)` — get a stand-in key and the address to use it with; the real value stays on the Keep
+- `vault_request(key, reason, host?)` — ask the owner to add a secret, instead of having it pasted into the chat
 - `vault_list(category?)` — list available secrets (metadata only, no values)
 
 Use `memory_learn` with `namespace="infrastructure"` for non-secret operational facts (IPs, URLs, hostnames). Use the vault for actual secrets (passwords, tokens, keys).
@@ -159,7 +160,8 @@ The briefing hook shows available vault secrets at session start. Agents should 
 | `relay_broadcast` | Send a message on a channel |
 | `relay_get_messages` | Read channel message backlog |
 | `vault_store` | Encrypt and store a secret |
-| `vault_retrieve` | Decrypt and retrieve a secret |
+| `vault_retrieve` | Get a stand-in key for a secret, to use without seeing it |
+| `vault_request` | Ask the owner to add a secret |
 | `vault_list` | List available secrets (no values) |
 
 ## Hook Cores (client kit — `firekeep_client.hooks`)

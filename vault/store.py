@@ -29,6 +29,11 @@ def _validate_key_name(key: str) -> None:
         )
 
 
+def redis_client():
+    """The vault's Redis connection, or None before init_vault."""
+    return _redis if _fernet is not None else None
+
+
 def init_vault(redis_client, vault_key: str) -> None:
     """Initialize the vault with a Redis client and Fernet encryption key.
 
@@ -47,6 +52,35 @@ def init_vault(redis_client, vault_key: str) -> None:
     logger.info("Vault initialized")
 
 
+def _rules(data: dict) -> dict | None:
+    """Stored rules, or None when the secret was never set up. Damaged rules mean locked: reading
+    them as "not set up" would reopen a secret somebody had closed."""
+    if not data.get("rules"):
+        return None
+    try:
+        rules = json.loads(data["rules"])
+    except (json.JSONDecodeError, TypeError):
+        rules = None
+    return rules if isinstance(rules, dict) else {"use": "locked"}
+
+
+async def set_rules(key: str, rules: dict) -> bool:
+    """Replace a secret's rules. False when there is no such secret."""
+    if _redis is None or _fernet is None:
+        raise RuntimeError("Vault not initialized")
+    _validate_key_name(key)
+    redis_key = f"{_SECRET_PREFIX}{key}"
+    # Watched, so a secret deleted meanwhile does not come back as a row holding only rules.
+    async with _redis.pipeline() as pipe:
+        await pipe.watch(redis_key)
+        if not await pipe.exists(redis_key):
+            return False
+        pipe.multi()
+        pipe.hset(redis_key, "rules", json.dumps(rules))
+        await pipe.execute()
+    return True
+
+
 async def store_secret(
     key: str,
     value: str,
@@ -54,8 +88,9 @@ async def store_secret(
     category: str | None = None,
     tags: list[str] | None = None,
     created_by: str = "admin",
+    rules: dict | None = None,
 ) -> dict:
-    """Encrypt and store a secret. Upsert semantics."""
+    """Encrypt and store a secret. Upsert semantics; rules are kept unless new ones are given."""
     if _redis is None or _fernet is None:
         raise RuntimeError("Vault not initialized")
 
@@ -78,6 +113,9 @@ async def store_secret(
         "updated_at": now.isoformat(),
         "created_by": created_by,
     }
+    if rules is not None:
+        # In the same write as the value, so it is never stored without them.
+        mapping["rules"] = json.dumps(rules)
 
     await _redis.hset(redis_key, mapping=mapping)
     await _redis.zadd(_SECRET_INDEX, {key: now.timestamp()})
@@ -92,6 +130,7 @@ async def store_secret(
         "created_at": created_at,
         "updated_at": now.isoformat(),
         "created_by": created_by,
+        "rules": rules if rules is not None else _rules(await _redis.hgetall(redis_key)),
     }
 
 
@@ -122,6 +161,7 @@ async def retrieve_secret(key: str) -> dict | None:
     return {
         "key": key,
         "value": decrypted,
+        "rules": _rules(data),
         "description": data.get("description") or None,
         "category": data.get("category") or None,
         "tags": tags,
@@ -160,6 +200,7 @@ async def list_secrets(
 
         results.append({
             "key": secret_key,
+            "rules": _rules(data),
             "description": data.get("description") or None,
             "category": secret_category,
             "tags": tags,
