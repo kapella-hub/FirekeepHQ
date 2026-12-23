@@ -46,7 +46,7 @@ def test_hook_command_appends_exe_on_win32(tmp_path, monkeypatch):
     cmd = hook_command(venv_bin, "session_start")
     # forward slashes: hook commands are bash-executed shell strings on Windows too
     expected_py = str(venv_bin / "python").replace("\\", "/") + ".exe"
-    assert cmd == f"{expected_py} -m firekeep_client.hooks session_start"
+    assert cmd == f"{expected_py} -I -m firekeep_client.hooks session_start"
 
 
 def test_hook_command_no_exe_on_posix(tmp_path, monkeypatch):
@@ -54,7 +54,7 @@ def test_hook_command_no_exe_on_posix(tmp_path, monkeypatch):
     venv_bin = tmp_path / "bin"
     cmd = hook_command(venv_bin, "session_start")
     expected_py = str(venv_bin / "python").replace("\\", "/")
-    assert cmd == f"{expected_py} -m firekeep_client.hooks session_start"
+    assert cmd == f"{expected_py} -I -m firekeep_client.hooks session_start"
 
 
 def test_hook_command_carries_stable_marker(tmp_path):
@@ -80,7 +80,7 @@ def test_hook_command_forward_slashes_survive_bash_on_windows(monkeypatch):
     venv_bin = PureWindowsPath(r"C:\Users\mogan\.firekeep\current\Scripts")
     cmd = hook_command(venv_bin, "prompt")
     assert "\\" not in cmd                          # no backslash reaches the bash string
-    assert cmd == "C:/Users/mogan/.firekeep/current/Scripts/python.exe -m firekeep_client.hooks prompt"
+    assert cmd == "C:/Users/mogan/.firekeep/current/Scripts/python.exe -I -m firekeep_client.hooks prompt"
 
 
 def test_hook_command_quotes_spaced_windows_path_with_forward_slashes(monkeypatch):
@@ -91,7 +91,7 @@ def test_hook_command_quotes_spaced_windows_path_with_forward_slashes(monkeypatc
     venv_bin = PureWindowsPath(r"C:\Users\First Last\.firekeep\current\Scripts")
     cmd = hook_command(venv_bin, "session_start")
     assert "\\" not in cmd
-    assert cmd == '"C:/Users/First Last/.firekeep/current/Scripts/python.exe" -m firekeep_client.hooks session_start'
+    assert cmd == '"C:/Users/First Last/.firekeep/current/Scripts/python.exe" -I -m firekeep_client.hooks session_start'
 
 
 def test_hook_command_dispatcher_form_is_module_not_submodule(tmp_path):
@@ -143,7 +143,7 @@ def test_hook_command_quotes_paths_with_spaces(monkeypatch, tmp_path):
     monkeypatch.setattr(_sys, "platform", "win32")
     venv_bin = tmp_path / "First Last" / ".firekeep" / "current" / "Scripts"
     cmd = base.hook_command(venv_bin, "pre_tool", extra_args="--block-exit 2")
-    assert cmd.startswith('"') and '" -m firekeep_client.hooks pre_tool' in cmd
+    assert cmd.startswith('"') and '" -I -m firekeep_client.hooks pre_tool' in cmd
     assert cmd.endswith("--block-exit 2")
 
 

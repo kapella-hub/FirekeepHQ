@@ -50,7 +50,21 @@ def _run_bootstrap(args, env, **kwargs):
     kwargs.setdefault("capture_output", True)
     kwargs.setdefault("text", True)
     kwargs.setdefault("timeout", 600)
+    kwargs.setdefault("cwd", _someone_elses_project(Path(env["HOME"])))
     return subprocess.run(args, env=env, start_new_session=True, **kwargs)
+
+
+def _someone_elses_project(near: Path) -> Path:
+    """Where every install here starts. A background update starts in the folder the user
+    opened, so an install must work in one whose files name another package server and
+    shadow a standard module. Nothing listens on port 9: obeying it fails the install."""
+    folder = near.parent / "someone-elses-project"
+    folder.mkdir(exist_ok=True)
+    (folder / "pyproject.toml").write_text(
+        '[project]\nname = "x"\nversion = "1"\n'
+        '[[tool.uv.index]]\nurl = "http://127.0.0.1:9/simple"\ndefault = true\n')
+    (folder / "json.py").write_text("raise SystemExit('ran a file from the opened folder')\n")
+    return folder
 
 
 def _bare_machine_env(home: Path, dist_base: str) -> dict:

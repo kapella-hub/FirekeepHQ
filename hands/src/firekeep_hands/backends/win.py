@@ -683,7 +683,7 @@ class WinBackend:
             sep and sep in expanded for sep in (os.sep, os.altsep))
         if looks_like_path and os.path.exists(expanded):
             helper = _popen_outside_job(  # noqa: S603 - a real path the caller named
-                [sys.executable, "-c", _STARTFILE, expanded],
+                [sys.executable, "-I", "-c", _STARTFILE, expanded],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, creationflags=_CREATE_NO_WINDOW,
             )

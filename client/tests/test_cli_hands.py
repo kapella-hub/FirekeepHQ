@@ -265,7 +265,7 @@ def test_pip_install_keeps_using_pip_when_the_venv_has_it(tmp_path, monkeypatch)
     monkeypatch.setattr(cli, "_python_has_pip", lambda python: True)
     monkeypatch.setattr(cli, "_run", lambda cmd, **k: ran.append(list(cmd)))
     cli._pip_install("py", "x")
-    assert ran == [["py", "-m", "pip", "install", "x"]]
+    assert ran == [["py", "-I", "-m", "pip", "install", "x"]]
 
 
 def _restore_env(monkeypatch, *, installed, in_kit=True):

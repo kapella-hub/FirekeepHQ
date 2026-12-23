@@ -7,7 +7,7 @@
  *   2. the pre-edit gate hard-blocks a write, and allows it when policy allows
  *   3. the cores fire, in the order the bridge assumes, tagged `--runtime pi`
  *
- * A stub `firekeep_client` on PYTHONPATH stands in for the dispatcher and
+ * A stub `firekeep_client` in a throwaway venv stands in for the dispatcher and
  * records every invocation; Pi's own faux provider scripts the model turn.
  * Exits nonzero if any assertion fails.
  */
@@ -63,8 +63,15 @@ fs.writeFileSync(
 const py = spawnSync(process.platform === "win32" ? "python" : "python3", ["-c", "import sys;print(sys.executable)"], {
 	encoding: "utf8",
 });
-const PYTHON = (py.stdout ?? "").trim();
-if (!PYTHON) {
+// The bridge runs the dispatcher with -I, which ignores PYTHONPATH, so the stub is put
+// where a real install has it: on a venv's own path.
+const VENV = path.join(STUB, "venv");
+const VENV_BIN = path.join(VENV, process.platform === "win32" ? "Scripts" : "bin");
+const PYTHON = path.join(VENV_BIN, process.platform === "win32" ? "python.exe" : "python");
+spawnSync((py.stdout ?? "").trim(), ["-I", "-m", "venv", "--without-pip", VENV]);
+const site = spawnSync(PYTHON, ["-I", "-c", "import site;print(site.getsitepackages()[-1])"], { encoding: "utf8" });
+if (site.status === 0) fs.writeFileSync(path.join(site.stdout.trim(), "stub.pth"), `${STUB}\n`);
+if (site.status !== 0) {
 	console.error("FATAL: no python interpreter found; the stub dispatcher cannot run.");
 	process.exit(2);
 }
@@ -86,7 +93,6 @@ function runProbe({ blockRc }) {
 		timeout: 120_000,
 		env: {
 			...process.env,
-			PYTHONPATH: STUB,
 			FIREKEEP_PYTHON: PYTHON,
 			FIREKEEP_STUB_LOG: LOG,
 			FIREKEEP_STUB_PRETOOL_RC: String(blockRc),
@@ -201,7 +207,6 @@ if (!PI_CLI) {
 		timeout: 120_000,
 		env: {
 			...process.env,
-			PYTHONPATH: STUB,
 			FIREKEEP_PYTHON: PYTHON,
 			FIREKEEP_STUB_LOG: LOG,
 			FIREKEEP_STUB_PRETOOL_RC: "0",

@@ -13,6 +13,8 @@ import sys
 from abc import ABC, abstractmethod
 from pathlib import Path
 
+from firekeep_client.background import PYTHON_FLAGS
+
 SERVICES = ("cortex", "bridge", "sentinel", "relay")
 FIREKEEP_MCP_KEYS = ("firekeep",)
 FIREKEEP_ENV_KEYS = ("CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS",)
@@ -110,7 +112,9 @@ def shim_servers(venv_bin: Path, runtime: str | None = None) -> dict[str, tuple[
 
 def hook_command(venv_bin: Path, core: str, *, extra_args: str = "", runtime: str | None = None) -> str:
     """Absolute command invoking the stdlib hook DISPATCHER (firekeep_client/hooks/__main__.py):
-    `<venv>/python -m firekeep_client.hooks <core> [extra_args]`. The dispatcher is what actually
+    `<venv>/python -I -m firekeep_client.hooks <core> [extra_args]`. `-I` keeps the opened
+    folder off the import path (background.PYTHON_FLAGS): without it a `json.py` in a
+    project runs every time a hook fires. The dispatcher is what actually
     reads stdin and calls the core's run() -- `-m firekeep_client.hooks.<core>` (importing the
     core module directly) has no `__main__` and would exit 0 without ever running the hook.
     `extra_args` is an opaque, already-formatted string appended verbatim (e.g. the claude
@@ -128,7 +132,7 @@ def hook_command(venv_bin: Path, core: str, *, extra_args: str = "", runtime: st
     # path contains whitespace (double quotes work on both cmd and POSIX shells).
     if any(ch.isspace() for ch in python):
         python = f'"{python}"'
-    cmd = f"{python} -m {HOOK_MARKER} {core}"
+    cmd = f"{python} {' '.join(PYTHON_FLAGS)} -m {HOOK_MARKER} {core}"
     if extra_args:
         cmd = f"{cmd} {extra_args}"
     if runtime:

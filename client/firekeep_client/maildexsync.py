@@ -273,9 +273,7 @@ def maybe_spawn(cfg, stamp: str) -> bool:
         except FileExistsError:
             return True  # already claimed for this interval — in flight
         kwargs = background.popen_kwargs()
-        # cwd is deliberately left alone: a sync reads its accounts out of
-        # accounts.json and must not hold a handle on the session's workspace.
-        argv = [str(exe), "-m", "firekeep_maildex.sync", "--all", "--quiet"]
+        argv = [str(exe), *background.PYTHON_FLAGS, "-m", "firekeep_maildex.sync", "--all", "--quiet"]
         try:
             subprocess.Popen(argv, **kwargs)  # noqa: S603 — fixed argv, not shell-interpolated
         except Exception:  # noqa: BLE001

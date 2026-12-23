@@ -3,7 +3,7 @@
  *
  * Bridges Pi's extension event surface to the SAME seven hook cores the claude,
  * kiro and opencode adapters use, via the dispatcher
- * (`{python} -m firekeep_client.hooks <core> --runtime pi`), stdin JSON in,
+ * (`{python} -I -m firekeep_client.hooks <core> --runtime pi`), stdin JSON in,
  * stdout JSON / exit codes out. No Firekeep logic lives here: this file is a
  * translation layer and nothing else, so a core change reaches Pi with no
  * republish.
@@ -115,7 +115,8 @@ function runCore(core: CoreName, payload: unknown, extra: string[] = []): CoreRe
 	try {
 		const res = spawnSync(
 			python,
-			["-m", "firekeep_client.hooks", core, "--runtime", "pi", ...extra],
+			// -I: never import from the opened folder.
+			["-I", "-m", "firekeep_client.hooks", core, "--runtime", "pi", ...extra],
 			{
 				input: JSON.stringify(payload ?? {}),
 				timeout: TIMEOUT_MS[core],

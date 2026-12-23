@@ -283,8 +283,14 @@ class TestStartingAndStopping:
         popen = subprocess.Popen
 
         def spy(argv, **kw):
-            source = os.path.dirname(os.path.dirname(out.__file__))  # the kit is not installed in every test run
-            started.append(popen(argv, **{**kw, "env": {**kw["env"], "PYTHONPATH": source}}))
+            # The kit is not installed in every test run, and -I ignores PYTHONPATH: same flags, same module,
+            # with this checkout added first.
+            python, isolated, dash_m, module, *rest = argv
+            assert (isolated, dash_m) == ("-I", "-m")
+            source = os.path.dirname(os.path.dirname(out.__file__))
+            code = (f"import runpy, sys; sys.path.insert(0, {source!r}); sys.argv[1:] = {rest!r}; "
+                    f"runpy.run_module({module!r}, run_name='__main__', alter_sys=True)")
+            started.append(popen([python, isolated, "-c", code], **kw))
             return started[-1]
         monkeypatch.setattr(out.jobobject, "popen_outside_job", spy)
         yield started

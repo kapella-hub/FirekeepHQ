@@ -24,6 +24,7 @@ from urllib.parse import urlparse
 
 from firekeep_client import (
     __version__,
+    background,
     backups,
     dexes,
     maildexsync,
@@ -309,7 +310,7 @@ def _venv_has_pip(venv: Path) -> bool:
     if not python.exists():
         return False
     try:
-        subprocess.run([str(python), "-m", "pip", "--version"],
+        subprocess.run([str(python), *background.PYTHON_FLAGS, "-m", "pip", "--version"],
                        check=True, capture_output=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return False
@@ -345,9 +346,9 @@ def _create_venv(venv: Path, home: Path) -> None:
                 f"{venv} is the live install (`current` points at it) and has no pip; "
                 "rebuilding it would break every running session. Bump the checkout's "
                 "version, or run `firekeep update` to repair the installed release.")
-        _run([sys.executable, "-m", "venv", "--clear", str(venv)])
+        _run([sys.executable, *background.PYTHON_FLAGS, "-m", "venv", "--clear", str(venv)])
         return
-    _run([sys.executable, "-m", "venv", str(venv)])
+    _run([sys.executable, *background.PYTHON_FLAGS, "-m", "venv", str(venv)])
 
 
 def _kit_uv(home: Path | None = None) -> Path | None:
@@ -359,11 +360,23 @@ def _kit_uv(home: Path | None = None) -> Path | None:
 
 def _python_has_pip(python: Path) -> bool:
     try:
-        subprocess.run([str(python), "-m", "pip", "--version"],
+        subprocess.run([str(python), *background.PYTHON_FLAGS, "-m", "pip", "--version"],
                        check=True, capture_output=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return False
     return True
+
+
+def _absolute_if_path(source: str) -> str:
+    """A path the user typed (`./hands`, `hands/dist/x.whl`, `./hands[extra]`) made
+    absolute; a package name or URL unchanged. A bare word is always a name, even when
+    a folder is called that: pip's rule too, and otherwise the opened folder could
+    stand in for a published package."""
+    base, bracket, extra = source.partition("[")
+    written_as_path = base.startswith((".", "~")) or "/" in base or "\\" in base
+    if written_as_path and "://" not in base and Path(base).expanduser().exists():
+        return str(Path(base).expanduser().resolve()) + bracket + extra
+    return source
 
 
 def _pip_install(python: Path, *pkgs, find_links=None) -> None:
@@ -376,16 +389,20 @@ def _pip_install(python: Path, *pkgs, find_links=None) -> None:
 
     Never `--reinstall` on the uv path: that reinstalls the whole resolution
     set and would replace the local firekeep-client wheel with whatever the
-    index serves (the 1.0.0 release bug the bootstrap documents)."""
+    index serves (the 1.0.0 release bug the bootstrap documents).
+
+    Runs in Firekeep's own folder: uv takes its package index from a
+    `pyproject.toml` or `uv.toml` in the folder it starts in or any above it, and
+    this one may be a project somebody else wrote. Paths must be absolute."""
     uv = None if _python_has_pip(Path(python)) else _kit_uv()
     if uv is not None:
         cmd = [str(uv), "pip", "install", "--python", str(python)]
     else:
-        cmd = [str(python), "-m", "pip", "install"]
+        cmd = [str(python), *background.PYTHON_FLAGS, "-m", "pip", "install"]
     if find_links is not None:
         cmd += ["--find-links", str(find_links)]
     cmd += list(pkgs)
-    _run(cmd)
+    _run(cmd, cwd=background.own_folder())
 
 
 def _generic_is_configured() -> bool:
@@ -2385,7 +2402,7 @@ def cmd_hands(args) -> int:
                 return 2
         print(f"firekeep: installing {source} into this kit's venv …")
         try:
-            _pip_install(sys.executable, source)
+            _pip_install(sys.executable, _absolute_if_path(source))
         except Exception as exc:  # noqa: BLE001 — pip's failure text is the diagnosis
             print(f"firekeep: install failed: {exc}", file=sys.stderr)
             return 1
@@ -3572,6 +3589,7 @@ def main(argv=None) -> int:
             stream.reconfigure(errors="replace")
         except (AttributeError, OSError):
             pass  # exotic stream (test double, closed pipe) — leave it alone
+    background.ignore_programs_in_current_folder()
     parser = _build_parser()
     args = parser.parse_args(argv)
     # Field-failure spool flush (spec, flush point 1): the commands a

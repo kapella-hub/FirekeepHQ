@@ -431,7 +431,7 @@ def test_maybe_spawn_launches_detached_sync(maildex_home, monkeypatch):
     assert len(seen) == 1
     argv, kw = seen[0]["argv"], seen[0]["kw"]
     assert argv[0] == sys.executable
-    assert argv[1:] == ["-m", "firekeep_maildex.sync", "--all", "--quiet"]
+    assert argv[1:] == ["-I", "-m", "firekeep_maildex.sync", "--all", "--quiet"]
     # Detached from the hook, and no stream inherited from the hook process.
     assert kw["stdin"] is subprocess.DEVNULL
     assert kw["stdout"] is subprocess.DEVNULL

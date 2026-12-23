@@ -44,7 +44,7 @@ def test_both_bootstraps_verify_the_maildex_wheel_before_installing_it():
     assert sh.index('verify_against_sums "${BIN}/${maildex_wheel}"') < sh.rindex(combined_sh)
     ps = (BOOT / "install.ps1").read_text()
     assert "Verify-AgainstSums $MaildexPath $MaildexWheel" in ps
-    combined_ps = ("& $Uv pip install --python $TargetVenv --reinstall "
+    combined_ps = ("Invoke-Uv pip install --python $TargetVenv --reinstall "
                    "$WheelPath $SymdexPath $DocdexPath $MaildexPath")
     assert combined_ps in ps
     assert ps.index("Verify-AgainstSums $MaildexPath $MaildexWheel") < ps.rindex(combined_ps)

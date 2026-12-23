@@ -46,7 +46,7 @@ def test_both_bootstraps_verify_the_docdex_wheel_before_installing_it():
     assert sh.index('verify_against_sums "${BIN}/${docdex_wheel}"') < sh.rindex(combined_sh)
     ps = (BOOT / "install.ps1").read_text()
     assert "Verify-AgainstSums $DocdexPath $DocdexWheel" in ps
-    combined_ps = ("& $Uv pip install --python $TargetVenv --reinstall "
+    combined_ps = ("Invoke-Uv pip install --python $TargetVenv --reinstall "
                    "$WheelPath $SymdexPath $DocdexPath $MaildexPath")
     assert combined_ps in ps
     assert ps.index("Verify-AgainstSums $DocdexPath $DocdexWheel") < ps.rindex(combined_ps)

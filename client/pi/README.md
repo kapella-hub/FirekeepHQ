@@ -20,7 +20,7 @@ Standalone, for a Pi user who already has a Keep reachable:
 pi install npm:firekeep-pi
 ```
 
-The bridge shells out to `python -m firekeep_client.hooks <core>`. It finds the
+The bridge shells out to `python -I -m firekeep_client.hooks <core>`. It finds the
 interpreter in this order:
 
 1. `FIREKEEP_PYTHON`

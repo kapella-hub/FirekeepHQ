@@ -482,6 +482,14 @@ Verify-AgainstSums $UvTmp "uv-$Target.exe"
 $Uv = Join-Path $Bin 'uv.exe'
 Move-Item -Force $UvTmp $Uv
 
+# Mirrors run_uv in install.sh: uv reads its package index from a pyproject.toml or
+# uv.toml in the folder it starts in, and an update starts in whatever folder the user
+# has open. Always start it in Firekeep's folder. $LASTEXITCODE is uv's own.
+function Invoke-Uv {
+    Push-Location -LiteralPath $Bin
+    try { & $Uv @args } finally { Pop-Location }
+}
+
 # --- 4. the wheel, fetched then checksum-verified BEFORE it is installed -----
 # Never by name: `firekeep-client` on PyPI belongs to a third party. `uv pip install <url>` does
 # NO hash checking at all — that was the hole C2 lived in. Fetch to a local file and verify
@@ -625,7 +633,7 @@ if (Test-Path $TargetVenv) {
 # never let discovery bind the venv to whatever system Python it finds first.
 Write-Host "firekeep: provisioning Python $PythonVersion into venvs/$V"
 New-Item -ItemType Directory -Force -Path $Venvs | Out-Null
-& $Uv venv $TargetVenv --python $PythonVersion --python-preference only-managed --clear
+Invoke-Uv venv $TargetVenv --python $PythonVersion --python-preference only-managed --clear
 if ($LASTEXITCODE -ne 0) { Die "could not provision Python $PythonVersion" }
 
 # --- 6. install ALL wheels BY LOCAL FILE PATH, in ONE resolution -------------
@@ -645,7 +653,7 @@ if ($LASTEXITCODE -ne 0) { Die "could not provision Python $PythonVersion" }
 # the signed supply chain is the thing that must not become optional.
 Write-Host "firekeep: installing $WheelName + $SymdexWheel + $DocdexWheel + $MaildexWheel"
 $ReportStage = 'install-wheels'; $ReportError = 'other'
-& $Uv pip install --python $TargetVenv --reinstall $WheelPath $SymdexPath $DocdexPath $MaildexPath
+Invoke-Uv pip install --python $TargetVenv --reinstall $WheelPath $SymdexPath $DocdexPath $MaildexPath
 if ($LASTEXITCODE -ne 0) { Die "wheel install failed" }
 
 # --- 6d. the install must have produced a runnable firekeep -------------------

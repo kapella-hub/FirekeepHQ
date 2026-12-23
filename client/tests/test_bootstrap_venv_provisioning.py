@@ -77,7 +77,7 @@ class TestProvisioningIsAtTheFinalVersionedPath:
             )
 
     def test_ps1_uv_venv_targets_the_versioned_path(self):
-        venvs = [ln for ln in _ps1_code_lines() if "& $Uv venv" in ln]
+        venvs = [ln for ln in _ps1_code_lines() if "Invoke-Uv venv" in ln]
         assert venvs, "install.ps1: no `uv venv` invocation found"
         for ln in venvs:
             assert "$TargetVenv" in ln, (
@@ -317,7 +317,7 @@ class TestReviewHardening:
         Docdex and maildex are bundled the same way and inherit the same
         ordering — one bundled wheel fetched below the clear is enough to
         reopen the hole."""
-        sh_provision = SH.index('uv" venv "${TARGET_VENV}"')
+        sh_provision = SH.index('run_uv venv "${TARGET_VENV}"')
         for wheel in ("symdex", "docdex", "maildex"):
             assert SH.index(f'fetch "${{VBASE}}/${{{wheel}_wheel}}"') < sh_provision, (
                 f"install.sh fetches the {wheel} wheel after `uv venv --clear` — a "

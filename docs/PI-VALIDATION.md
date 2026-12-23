@@ -15,7 +15,7 @@ Pi behaviour that is not asserted by `client/pi/validation/run.mjs`.**
 The suite runs a **real Pi agent session** — no mocks of Pi itself. Two things
 are substituted, both deliberately:
 
-1. **The dispatcher.** A stub `firekeep_client` on `PYTHONPATH` records every
+1. **The dispatcher.** A stub `firekeep_client` in a throwaway venv records every
    `python -m firekeep_client.hooks <core>` invocation and returns a controllable
    exit code. This is what makes the block/allow pair a *controlled experiment*:
    the only difference between run 1 and run 2 is `pre_tool`'s exit code.

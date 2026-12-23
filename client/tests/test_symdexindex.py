@@ -214,7 +214,7 @@ def test_maybe_spawn_launches_detached_reindex(monkeypatch, repo, tmp_path):
 
     monkeypatch.setattr(subprocess, "Popen", fake_popen)
     assert symdexindex.maybe_spawn(_cfg(), repo, "2026-07-29") is True
-    assert seen["argv"][1:] == ["-m", "firekeep_symdex.reindex", str(repo), "--incremental"]
+    assert seen["argv"][1:] == ["-I", "-m", "firekeep_symdex.reindex", str(repo), "--incremental"]
     # Detached from the hook, and no stream inherited from the hook process.
     assert seen["kw"]["stdin"] is subprocess.DEVNULL
     assert seen["kw"]["stdout"] is subprocess.DEVNULL
