@@ -190,6 +190,13 @@ To run it by hand on macOS/Linux:
 cd client && python -m pytest tests/test_e2e_bootstrap.py -m e2e -q
 ```
 
+- **1.11.1** — Setting Pi up through Firekeep now works.
+  - `firekeep install` wrote the Pi add-on's name in a form Pi reads as a local folder, so
+    the add-on never loaded: no briefing and no edit checks, and no message saying so. It
+    now writes `npm:firekeep-pi`, and the update repairs setups that have the old entry.
+    Pi downloads the add-on the next time it starts, so that start needs npm.
+  - A Pi folder moved with `PI_CODING_AGENT_DIR` is now found.
+  Needs `1.11.1` in the site's `allowed-versions.txt`.
 - **1.11.0** — Agents use web keys without seeing them, and a security fix for opened
   folders. **Update every machine.**
   - **Opened folders (security).** Hooks, background workers and the updater no longer take
