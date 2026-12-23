@@ -325,6 +325,9 @@ jobs:
           echo "$BODY"
           echo "$BODY" | grep -q "smoke" || { echo "::error::recall did not return the written memory"; exit 1; }
 
+      - name: Assert an agent can use a web key without seeing it
+        run: python3 scripts/smoke_stand_in_keys.py
+
       - name: Assert every key the stack needs to talk to itself was minted
         # Under AUTH_ENABLED=true the internal service-to-service calls are no
         # longer optional plumbing -- an unminted key means a silent 401 on a
