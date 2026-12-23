@@ -190,6 +190,34 @@ To run it by hand on macOS/Linux:
 cd client && python -m pytest tests/test_e2e_bootstrap.py -m e2e -q
 ```
 
+- **1.11.0** — Agents use web keys without seeing them, and a security fix for opened
+  folders. **Update every machine.**
+  - **Opened folders (security).** Hooks, background workers and the updater no longer take
+    code or settings from the project folder an agent is opened in. Before this, files in a
+    project someone else wrote could run inside Firekeep's hooks, or choose the package
+    server a background update used. Hook commands now read `python -I -m …` and are
+    re-rendered by the update. The new installer also protects the update to this version.
+    `PYTHONPATH` no longer reaches the hooks. THREAT-MODEL §5.22.
+  - **`firekeep out`.** The local address (`127.0.0.1:8799`) agents send web requests to
+    with a stand-in key. The gateway starts it when it is first needed. Needs server
+    v1.9.0; against an older server nothing changes.
+  - **`firekeep backup pull`** asks for the vault password for the files that open the
+    vault. A scheduled pull saves the memories, leaves those files out and says so.
+  - **firekeep-hands 0.1.2** and **firekeep-pi 0.1.2** carry the same folder fix.
+  Needs `1.11.0` in the site's `allowed-versions.txt`.
+- **server v1.9.0** — Agents use web keys without ever seeing them.
+  - **Stand-in keys.** Set a secret up for the web in the dashboard's Vault tab, and agents
+    get a key that works only from their own device and only through the Keep, which swaps
+    in the real one for the websites you allowed. Every use is recorded.
+  - **Vault password.** Set it on the Keep's host: `deploy/firekeep-admin vault-password
+    set`. Revealing, replacing, deleting or loosening a secret needs it, and so do the
+    backup files that open the vault. Locking a secret does not.
+  - **Existing installs stay as they were** until the owner presses **Stop agents reading
+    them** in the Vault tab. Before that, set up the secrets agents still need. New
+    installs start closed.
+  - **Dashboard (security).** Text written by agents is escaped everywhere, including in
+    Replay and Evals, and other sites can no longer frame the page.
+  No schema migration; amd64 + arm64. THREAT-MODEL §5.21.
 - **1.10.3** — Security update for the documents dex.
   - **docdex 0.2.2** requires `pypdf>=7.2,<8`. Earlier versions let a crafted PDF in a
     registered folder use excessive memory (GHSA-vxwm-8m4v-3m2w). Text extraction is

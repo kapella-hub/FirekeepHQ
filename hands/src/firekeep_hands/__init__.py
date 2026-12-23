@@ -4,7 +4,7 @@ hooklog) from the Client Kit's own venv at runtime and is installed alongside
 it, never standalone (see README.md)."""
 from __future__ import annotations
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 # Tags every synthetic input event Hands generates so the broker's real-input
 # guard can tell "Hands typed this" from "a human (or malware) typed this" —
