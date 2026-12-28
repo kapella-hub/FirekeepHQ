@@ -459,6 +459,9 @@ jobs:
         with:
           name: install-lab-transcripts
           path: scripts/installlab/.runs/
+          # upload-artifact skips dot-directories by default, so without this
+          # every run uploads nothing and a stall leaves no evidence.
+          include-hidden-files: true
           retention-days: 14
 
       - name: Tear down
