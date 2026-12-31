@@ -30,6 +30,7 @@ from firekeep_client.adapters.base import (
     GATEWAY_INSTRUCTIONS,
     GATEWAY_INSTRUCTIONS_HASH,
 )
+from firekeep_client.projectname import ProjectFiller
 from firekeep_client.stdio import force_utf8_stdio, pin_import_paths
 
 
@@ -320,6 +321,8 @@ class Backend:
 
 
 class Gateway:
+    projects: ProjectFiller | None = None
+
     def __init__(self) -> None:
         # Seed the registry before reading it. This is the load fallback that
         # covers an update which never re-ran `firekeep install`: without it, an
@@ -352,6 +355,11 @@ class Gateway:
         # Fail-closed at construction: an unknown preset never serves a request.
         self.toolset_label, self.toolset = _active_toolset()
         self.tools_filtered = 0
+        # Not for a curated toolset: a chat host's working folder (the ChatGPT
+        # tunnel runs on the server) says nothing about the conversation, and one
+        # such process can serve many of them.
+        if self.toolset is None:
+            self.projects = ProjectFiller()
 
     def discover(self) -> list[dict[str, Any]]:
         with ThreadPoolExecutor(max_workers=len(self.backends)) as pool:
@@ -441,6 +449,8 @@ class Gateway:
                 backend = self.routes.get(str(name))
             if backend is None:
                 return self._error(request_id, -32601, f"unknown or unavailable tool: {name}")
+            if self.projects is not None:
+                params = self.projects.fill(str(name), params)
             try:
                 response = backend.request(
                     "tools/call", params, protocol_version=self.protocol_version
@@ -450,6 +460,8 @@ class Gateway:
                 report.emit("runtime", "gateway-call", exc=exc, backend=backend.name)
                 return self._error(request_id, -32000, f"{backend.name} unavailable: {exc}")
             response["id"] = request_id
+            if self.projects is not None and name == "ctx_start_session":
+                self.projects.note_session(params, response)
             if name == "vault_retrieve" and backend.name == "cortex" and "result" in response:
                 # A stand-in key comes with an address on this machine, which only we can fill in.
                 response["result"] = out.fill_in(response["result"])

@@ -63,6 +63,7 @@ from app.models import (
     StreamResponse,
 )
 from app.engine.rag import synthesize_memories
+from app.projects import canonical_project
 from app.stats import create_stats_router
 from app.streaming import create_streaming_router
 from app.transfer import create_transfer_router
@@ -1366,6 +1367,7 @@ async def memory_recall(
     """Dual-retrieval memory recall: graph + vector search, merged and scored."""
     from auth.principal import request_principal
 
+    query.project = canonical_project(query.project, get_settings().PROJECT_ALIASES)
     principal = request_principal(request)
     result = await engine.recall(
         query,
@@ -1485,6 +1487,8 @@ async def _store_memory_learning(
     so a delegated write gets the same secret scan, point id, backfill,
     contradiction pass and replay trace as a direct one.
     """
+    log.project = canonical_project(log.project, get_settings().PROJECT_ALIASES)
+
     # Per-credential write ceiling (THREAT-MODEL §5.19), charged to ``writer``
     # -- the verified key that ARRIVED (the route's scope dependency). On the
     # delegated route that is the service key, which is exempt. Before
@@ -2004,9 +2008,10 @@ async def get_memory_contributors(
         workspace_condition(principal["workspace_id"]),
         Filter(should=visibility_should(principal.get("member_id"))),
     ]
+    project = canonical_project(project, get_settings().PROJECT_ALIASES)
     if project:
         must_conditions.append(
-            FieldCondition(key="project", match=MatchValue(value=project.lower()))
+            FieldCondition(key="project", match=MatchValue(value=project))
         )
     scroll_filter = Filter(must=must_conditions)
 
@@ -2094,6 +2099,7 @@ async def post_memory_handoff(
     from auth.principal import request_principal
 
     settings = get_settings()
+    req.project = canonical_project(req.project, settings.PROJECT_ALIASES) or req.project
     since_dt = datetime.now(timezone.utc) - timedelta(days=req.since_days)
 
     # Reuse contributor logic via the endpoint function

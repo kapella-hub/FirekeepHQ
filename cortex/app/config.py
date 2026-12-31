@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     # to 300 writes an hour per key -- it does not detect one pacing below it.
     MEMORY_WRITE_LIMIT_PER_CREDENTIAL: int = 300
     MEMORY_WRITE_LIMIT_WINDOW_SECONDS: int = 3600
+    # Extra names for a project, as JSON: {"firekeephq": "firekeep"}. Memory
+    # writes and project-scoped memory reads use the mapped name (app/projects.py).
+    PROJECT_ALIASES: dict[str, str] = {}
     ENROLL_TICKET_TTL_HOURS: int = 24
     ENROLL_TOMBSTONE_DAYS: int = 7
     ENROLL_KEY_EXPIRES_DAYS: int = 90
@@ -724,6 +727,14 @@ class Settings(BaseSettings):
     # (app/briefing/api.py), since 2026-10-01.
     RELAY_URL: str = "http://relay:8050"
     SENTINEL_URL: str = "http://sentinel:8060"
+
+    @field_validator("PROJECT_ALIASES")
+    @classmethod
+    def normalize_project_aliases(cls, v: dict[str, str]) -> dict[str, str]:
+        pairs = {k.strip().lower(): t.strip().lower() for k, t in v.items()}
+        if any(not k or not t or len(t) > 200 for k, t in pairs.items()):
+            raise ValueError("PROJECT_ALIASES names must be 1-200 characters")
+        return pairs
 
     @field_validator("CONTENT_HASH_LENGTH")
     @classmethod
