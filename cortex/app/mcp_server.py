@@ -465,7 +465,8 @@ async def memory_learn(
         tags: Categorization tags.
         domain: Knowledge domain (default "general").
         session_id, agent_id: For replay tracing.
-        project: Project name for team memory scoping (optional).
+        project: The project this is about. Always name it when there is one:
+            a memory without a project is invisible to project-scoped recall.
     """
     try:
         session_id, agent_id = _resolve_identity(session_id, agent_id)

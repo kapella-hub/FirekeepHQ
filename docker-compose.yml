@@ -311,6 +311,8 @@ services:
       # Per-credential memory write ceiling (THREAT-MODEL §5.19); 0 disables.
       MEMORY_WRITE_LIMIT_PER_CREDENTIAL: ${MEMORY_WRITE_LIMIT_PER_CREDENTIAL:-300}
       MEMORY_WRITE_LIMIT_WINDOW_SECONDS: ${MEMORY_WRITE_LIMIT_WINDOW_SECONDS:-3600}
+      # Extra names for a project, as JSON: {"firekeephq":"firekeep"}
+      PROJECT_ALIASES: ${PROJECT_ALIASES:-{}}
       # Vault (encrypted secret storage, shares Redis DB 7 with auth)
       VAULT_ENABLED: ${VAULT_ENABLED:-true}
       VAULT_KEY: ${VAULT_KEY:-}

@@ -555,8 +555,9 @@ async def ctx_start_session(
         goal: What you are trying to accomplish (e.g., "implement namespace normalization").
         agent_id: Your agent identifier (use different IDs for parallel terminals).
         tags: Optional categorization tags.
-        project: Optional project name for team memory attribution. Stored with
-            the session and forwarded to Cortex when the session is distilled.
+        project: The project this work belongs to. Name it when there is one:
+            what the session teaches is filed under it, and a memory without a
+            project is invisible to project-scoped recall.
         briefing_id: Optional id minted by the server-side GET /briefing endpoint.
             Stored on the session so the pre-flight A/B tip-shown recording can be
             attributed to this session (closes the strategy-pattern feedback loop).

@@ -1130,6 +1130,15 @@ An in-session escape hatch: make Firekeep go **dormant** for personal work — n
 
 **`firekeep whoami [--json]`** (client 1.8.0) — prints `agent_id`, `kit_version`, `personal_mode`, `server_configured` — never the API key. `personal_mode` is true when personal mode is on or `FIREKEEP_BYPASS` is set (the same gate the shims and doctor use). An unconfigured agent id (missing, or the installer's `CHANGEME` placeholder) is reported as `null`. Exits 0 when `agent_id` is known, 1 otherwise. With `--json` the output is a single line of JSON suitable for script use; without it, the output is plain text.
 
+## Project attribution (client kit — `firekeep_client.projectname`)
+
+A memory saved without a project is invisible to project-scoped recall, and agents often leave the argument out. On the live Keep, 77% of the active memories from December 2026 had none. The gateway now fills in `project` on `ctx_start_session` and `memory_learn` when the agent did not pass one, using in order:
+
+1. the project of the session being written to, if it was started through this gateway;
+2. the folder name of the git repository the gateway was started in, lowercased. A linked worktree counts as the repository it belongs to.
+
+A name the agent passes always wins. Nothing is filled in outside a git repository, when the repository is the home folder itself, when sessions in the same gateway disagree and the call names none, or under a named toolset (`FIREKEEP_TOOLSET`). The folder is found by reading files; git is never run. If the folder name differs from the name your team uses, map it on the server with `PROJECT_ALIASES` ([`cortex-configuration.md`](cortex-configuration.md)).
+
 ## Session Resumption
 Automatic discovery and resumption of paused or crashed sessions on conversation start. No new tools or endpoints — purely hook-layer.
 

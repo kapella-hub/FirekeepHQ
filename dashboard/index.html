@@ -3236,7 +3236,7 @@ function recallMemory() {
     safeFetch(CONFIG.CORTEX_API + '/memory/recall', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, firekeepHeaders()), body: JSON.stringify({
         task: q,
         top_k: 5,
-        namespace: 'default',
+        // No `namespace`: naming one, 'default' included, searches only that category.
         format: _memFormat,
         project: $('memoryProjectFilter') ? ($('memoryProjectFilter').value || null) : null,
         token_budget: 600,

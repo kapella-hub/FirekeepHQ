@@ -15,11 +15,13 @@ import redis.asyncio
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
+from app.config import get_settings
 from app.db.graph import Neo4jClient
 from app.db.vector import VectorClient
 from app.engine.provenance import redis_member_labels
 from app.engine.rag import RAGEngine
 from app.models import ContextQuery
+from app.projects import canonical_project
 from auth import keys as _auth_keys
 from auth.middleware import require_any_scope
 from auth.principal import request_principal
@@ -139,6 +141,7 @@ def create_streaming_router(
     ) -> StreamingResponse:
         """Stream recall results as Server-Sent Events."""
         principal = request_principal(request)
+        query.project = canonical_project(query.project, get_settings().PROJECT_ALIASES)
         sid = request.headers.get("X-Session-Id", "unknown")
         aid = request.headers.get("X-Agent-Id", "unknown")
 
