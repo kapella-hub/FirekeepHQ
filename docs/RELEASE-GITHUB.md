@@ -190,6 +190,19 @@ To run it by hand on macOS/Linux:
 cd client && python -m pytest tests/test_e2e_bootstrap.py -m e2e -q
 ```
 
+- **1.11.2** — Saved memories name their project.
+  - When an agent saves a memory or starts a session without naming a project, the gateway
+    fills it in: from the session, or else from the git repository's folder name. A name the
+    agent gives always wins. Nothing is filled in outside a repository, when sessions
+    disagree, or under a named toolset such as the ChatGPT tunnel.
+  Needs `1.11.2` in the site's `allowed-versions.txt`.
+- **server v1.9.1** — Find every memory from the dashboard.
+  - **Memory search.** The dashboard searched only the `default` namespace, so memories
+    filed under any other, `infrastructure` included, never showed up. It now searches all.
+  - **`PROJECT_ALIASES`.** Lets two names for one project find the same memories, for
+    example `{"firekeephq":"firekeep"}`. Off until set. Stored memories are not renamed, and
+    skills are not covered.
+  No schema migration; amd64 + arm64.
 - **1.11.1** — Setting Pi up through Firekeep now works.
   - `firekeep install` wrote the Pi add-on's name in a form Pi reads as a local folder, so
     the add-on never loaded: no briefing and no edit checks, and no message saying so. It
